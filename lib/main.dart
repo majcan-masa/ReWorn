@@ -103,7 +103,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
 
   // Podatki uporabnika (Maja Novak iz Figme)
   String _userName = 'Maja Novak';
-  String _userHandle = '@maja.novak';
+  final String _userHandle = '@maja.novak';
   String _userLocation = 'Ljubljana';
 
   // Začetna oblačila drugih uporabnikov za swipanje

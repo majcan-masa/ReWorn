@@ -66,5 +66,11 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>ReWorn uporabi tvojo približno lokacijo za prikaz oblačil v tvoji bližini.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>ReWorn potrebuje dostop do fotografij za profilno sliko in slike oblačil.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>ReWorn potrebuje kamero za fotografiranje oblačil.</string>
 </dict>
 </plist>

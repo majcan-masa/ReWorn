@@ -1,88 +1,44 @@
-import 'package:flutter/material.dart';
+import 'dart:async';
+
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
-import 'firebase_options.dart';
-import 'package:firebase_auth/firebase_auth.dart';
-import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/material.dart';
+
+import 'app_colors.dart';
 import 'auth_screen.dart';
 import 'auth_service.dart';
+import 'firebase_options.dart';
+import 'location_service.dart';
+import 'models.dart';
+import 'profile_screen.dart';
+import 'user_profile.dart';
 
+export 'app_colors.dart';
+export 'models.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  await Firebase.initializeApp(
-    options: DefaultFirebaseOptions.currentPlatform,
+  await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+
+  runApp(
+    ReWornApp(
+      authService: AuthService(),
+      locationProvider: DeviceLocationProvider(),
+    ),
   );
-
-  runApp(const ReWornApp());
-}
-
-
-// --- BARVNA PALETA (po Figmi) ---
-class AppColors {
-  static const Color primaryGreen = Color(0xFF2E4F3E);
-  static const Color lightGreen = Color(0xFFE8EFEA);
-  static const Color background = Color(0xFFF8F7F4);
-  static const Color cardSurface = Colors.white;
-  static const Color textDark = Color(0xFF1E2420);
-  static const Color textMuted = Color(0xFF6E7771);
-  static const Color borderLight = Color(0xFFE2E0D8);
-}
-
-// --- PODATKOVNI MODELI (pripravljeni za kasnejši prenos na Firebase/PostgreSQL) ---
-class ClothingItem {
-  final String id;
-  final String title;
-  final String category; // Majice, Hlače, Jakne, Obleke, Dodatki
-  final String size; // XS, S, M, L, XL
-  final String condition; // Kot novo, Zelo dobro, Dobro, Zadovoljivo
-  final String location;
-  final String distance;
-  final String description;
-  final String ownerName;
-  final Color placeholderColor;
-  final IconData icon;
-  final bool isMine;
-
-  ClothingItem({
-    required this.id,
-    required this.title,
-    required this.category,
-    required this.size,
-    required this.condition,
-    required this.location,
-    this.distance = '1 km',
-    required this.description,
-    required this.ownerName,
-    required this.placeholderColor,
-    required this.icon,
-    this.isMine = false,
-  });
-}
-
-class ChatThread {
-  final String userName;
-  final String itemTitle;
-  final List<ChatMessage> messages;
-
-  ChatThread({
-    required this.userName,
-    required this.itemTitle,
-    required this.messages,
-  });
-}
-
-class ChatMessage {
-  final String text;
-  final bool isMe;
-  final String time;
-
-  ChatMessage({required this.text, required this.isMe, required this.time});
 }
 
 // --- GLAVNA APLIKACIJA ---
 class ReWornApp extends StatelessWidget {
-  const ReWornApp({super.key});
+  final AuthService authService;
+  final LocationProvider locationProvider;
+
+  const ReWornApp({
+    super.key,
+    required this.authService,
+    required this.locationProvider,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -99,32 +55,47 @@ class ReWornApp extends StatelessWidget {
         ),
         fontFamily: 'Roboto',
       ),
-      home: const AuthGate(),
+      home: AuthGate(
+        authService: authService,
+        locationProvider: locationProvider,
+      ),
     );
   }
 }
 
 class AuthGate extends StatelessWidget {
-  const AuthGate({super.key});
+  final AuthService authService;
+  final LocationProvider locationProvider;
+
+  const AuthGate({
+    super.key,
+    required this.authService,
+    required this.locationProvider,
+  });
 
   @override
   Widget build(BuildContext context) {
     return StreamBuilder<User?>(
-      stream: FirebaseAuth.instance.authStateChanges(),
+      stream: authService.authStateChanges(),
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
           return const Scaffold(
-            body: Center(
-              child: CircularProgressIndicator(),
-            ),
+            body: Center(child: CircularProgressIndicator()),
           );
         }
 
         if (snapshot.hasData) {
-          return const MainNavigationScreen();
+          return MainNavigationScreen(
+            user: snapshot.data!,
+            authService: authService,
+            locationProvider: locationProvider,
+          );
         }
 
-        return const AuthScreen();
+        return AuthScreen(
+          authService: authService,
+          locationProvider: locationProvider,
+        );
       },
     );
   }
@@ -132,19 +103,46 @@ class AuthGate extends StatelessWidget {
 
 // --- GLAVNA NAVIGACIJA IN STANJE PROTOTIPA ---
 class MainNavigationScreen extends StatefulWidget {
-  const MainNavigationScreen({super.key});
+  final User user;
+  final AuthService authService;
+  final LocationProvider locationProvider;
+
+  const MainNavigationScreen({
+    super.key,
+    required this.user,
+    required this.authService,
+    required this.locationProvider,
+  });
 
   @override
   State<MainNavigationScreen> createState() => _MainNavigationScreenState();
 }
 
 class _MainNavigationScreenState extends State<MainNavigationScreen> {
-  int _selectedIndex = 0;
+  int _selectedIndex = 4;
 
-  // Podatki uporabnika (Maja Novak iz Figme)
-  String _userName = 'Maja Novak';
-  final String _userHandle = '@maja.novak';
-  String _userLocation = 'Ljubljana';
+  UserProfile? _profile;
+  StreamSubscription<UserProfile?>? _profileSub;
+
+  String get _userName => _profile?.displayName ?? '';
+  String get _userLocation => _profile?.location ?? '';
+
+  @override
+  void initState() {
+    super.initState();
+    // Posluša spremembe: ob registraciji profil nastane šele po prijavi
+    _profileSub = widget.authService.profileStream(widget.user.uid).listen((
+      profile,
+    ) {
+      if (profile != null && mounted) setState(() => _profile = profile);
+    });
+  }
+
+  @override
+  void dispose() {
+    _profileSub?.cancel();
+    super.dispose();
+  }
 
   // Začetna oblačila drugih uporabnikov za swipanje
   final List<ClothingItem> _feedItems = [
@@ -266,7 +264,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
       description: 'Mehak zimski šal.',
       ownerName: 'Maja Novak',
       placeholderColor: const Color(0xFFD6CEC2),
-     icon: Icons.checkroom,
+      icon: Icons.checkroom,
       isMine: true,
     ),
     ClothingItem(
@@ -348,23 +346,18 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
         onPublish: _addNewItem,
       ),
       MessagesScreen(chats: _chats),
-      ProfileScreen(
-        name: _userName,
-        handle: _userHandle,
-        location: _userLocation,
-        myItems: _myItems,
-        onUpdateProfile: (newName, newLocation) {
-          setState(() {
-            _userName = newName;
-            _userLocation = newLocation;
-          });
-        },
-        onDeleteItem: (id) {
-          setState(() {
-            _myItems.removeWhere((item) => item.id == id);
-          });
-        },
-      ),
+      _profile == null
+          ? const Center(child: CircularProgressIndicator())
+          : ProfileScreen(
+              profile: _profile!,
+              myItems: _myItems,
+              authService: widget.authService,
+              onDeleteItem: (id) {
+                setState(() {
+                  _myItems.removeWhere((item) => item.id == id);
+                });
+              },
+            ),
     ];
 
     return Scaffold(
@@ -382,7 +375,11 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
             _buildNavItem(1, Icons.search, Icons.search, 'Razišči'),
             _buildCenterAddButton(),
             _buildNavItem(
-                3, Icons.chat_bubble_outline, Icons.chat_bubble, 'Sporočila'),
+              3,
+              Icons.chat_bubble_outline,
+              Icons.chat_bubble,
+              'Sporočila',
+            ),
             _buildNavItem(4, Icons.person_outline, Icons.person, 'Profil'),
           ],
         ),
@@ -391,7 +388,11 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
   }
 
   Widget _buildNavItem(
-      int index, IconData icon, IconData activeIcon, String label) {
+    int index,
+    IconData icon,
+    IconData activeIcon,
+    String label,
+  ) {
     final isSelected = _selectedIndex == index;
     return GestureDetector(
       onTap: () => setState(() => _selectedIndex = index),
@@ -453,11 +454,7 @@ class ReWornHeader extends StatelessWidget {
   final String location;
   final ValueChanged<String>? onSearchChanged;
 
-  const ReWornHeader({
-    super.key,
-    required this.location,
-    this.onSearchChanged,
-  });
+  const ReWornHeader({super.key, required this.location, this.onSearchChanged});
 
   @override
   Widget build(BuildContext context) {
@@ -482,13 +479,18 @@ class ReWornHeader extends StatelessWidget {
                   ),
                   Row(
                     children: [
-                      const Icon(Icons.location_on_outlined,
-                          size: 14, color: AppColors.textMuted),
+                      const Icon(
+                        Icons.location_on_outlined,
+                        size: 14,
+                        color: AppColors.textMuted,
+                      ),
                       const SizedBox(width: 2),
                       Text(
                         '$location in okolica',
                         style: const TextStyle(
-                            fontSize: 12, color: AppColors.textMuted),
+                          fontSize: 12,
+                          color: AppColors.textMuted,
+                        ),
                       ),
                     ],
                   ),
@@ -500,8 +502,10 @@ class ReWornHeader extends StatelessWidget {
                     const SnackBar(content: Text('Ni novih obvestil.')),
                   );
                 },
-                icon: const Icon(Icons.notifications_none,
-                    color: AppColors.textDark),
+                icon: const Icon(
+                  Icons.notifications_none,
+                  color: AppColors.textDark,
+                ),
               ),
             ],
           ),
@@ -523,8 +527,10 @@ class ReWornHeader extends StatelessWidget {
                     onChanged: onSearchChanged,
                     decoration: const InputDecoration(
                       hintText: 'Poišči oblačilo, znamko ...',
-                      hintStyle:
-                          TextStyle(color: AppColors.textMuted, fontSize: 14),
+                      hintStyle: TextStyle(
+                        color: AppColors.textMuted,
+                        fontSize: 14,
+                      ),
                       border: InputBorder.none,
                       isDense: true,
                     ),
@@ -564,14 +570,21 @@ class _HomeScreenState extends State<HomeScreen> {
   String _searchQuery = '';
   int _currentIndex = 0;
 
-  final List<String> _categories = ['Vse', 'Majice', 'Hlače', 'Jakne', 'Obleke'];
+  final List<String> _categories = [
+    'Vse',
+    'Majice',
+    'Hlače',
+    'Jakne',
+    'Obleke',
+  ];
 
   List<ClothingItem> get _filteredItems {
     return widget.items.where((item) {
       final matchesCat =
           _selectedCategory == 'Vse' || item.category == _selectedCategory;
-      final matchesSearch =
-          item.title.toLowerCase().contains(_searchQuery.toLowerCase());
+      final matchesSearch = item.title.toLowerCase().contains(
+        _searchQuery.toLowerCase(),
+      );
       return matchesCat && matchesSearch;
     }).toList();
   }
@@ -633,8 +646,11 @@ class _HomeScreenState extends State<HomeScreen> {
                         child: Column(
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
-                            Icon(myItem.icon,
-                                size: 36, color: AppColors.primaryGreen),
+                            Icon(
+                              myItem.icon,
+                              size: 36,
+                              color: AppColors.primaryGreen,
+                            ),
                             const SizedBox(height: 8),
                             Text(
                               myItem.title,
@@ -642,7 +658,9 @@ class _HomeScreenState extends State<HomeScreen> {
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
-                                  fontSize: 12, fontWeight: FontWeight.w600),
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                              ),
                             ),
                           ],
                         ),
@@ -781,13 +799,18 @@ class _HomeScreenState extends State<HomeScreen> {
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        const Icon(Icons.check_circle_outline,
-                            size: 54, color: AppColors.primaryGreen),
+                        const Icon(
+                          Icons.check_circle_outline,
+                          size: 54,
+                          color: AppColors.primaryGreen,
+                        ),
                         const SizedBox(height: 12),
                         const Text(
                           'Pregledal/a si vsa oblačila!',
                           style: TextStyle(
-                              fontSize: 16, fontWeight: FontWeight.bold),
+                            fontSize: 16,
+                            fontWeight: FontWeight.bold,
+                          ),
                         ),
                         const SizedBox(height: 8),
                         TextButton(
@@ -818,14 +841,21 @@ class _HomeScreenState extends State<HomeScreen> {
                           shape: BoxShape.circle,
                           border: Border.all(color: AppColors.borderLight),
                         ),
-                        child: const Icon(Icons.close,
-                            color: AppColors.textMuted, size: 26),
+                        child: const Icon(
+                          Icons.close,
+                          color: AppColors.textMuted,
+                          size: 26,
+                        ),
                       ),
                     ),
                     const SizedBox(height: 4),
-                    const Text('← Preskoči',
-                        style: TextStyle(
-                            fontSize: 11, color: AppColors.textMuted)),
+                    const Text(
+                      '← Preskoči',
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: AppColors.textMuted,
+                      ),
+                    ),
                   ],
                 ),
                 const SizedBox(width: 36),
@@ -840,14 +870,21 @@ class _HomeScreenState extends State<HomeScreen> {
                           color: AppColors.primaryGreen,
                           shape: BoxShape.circle,
                         ),
-                        child: const Icon(Icons.favorite,
-                            color: Colors.white, size: 26),
+                        child: const Icon(
+                          Icons.favorite,
+                          color: Colors.white,
+                          size: 26,
+                        ),
                       ),
                     ),
                     const SizedBox(height: 4),
-                    const Text('Všeč mi je →',
-                        style: TextStyle(
-                            fontSize: 11, color: AppColors.primaryGreen)),
+                    const Text(
+                      'Všeč mi je →',
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: AppColors.primaryGreen,
+                      ),
+                    ),
                   ],
                 ),
               ],
@@ -873,21 +910,27 @@ class _HomeScreenState extends State<HomeScreen> {
               width: double.infinity,
               decoration: BoxDecoration(
                 color: item.placeholderColor,
-                borderRadius:
-                    const BorderRadius.vertical(top: Radius.circular(19)),
+                borderRadius: const BorderRadius.vertical(
+                  top: Radius.circular(19),
+                ),
               ),
               child: Stack(
                 children: [
                   Center(
-                    child: Icon(item.icon,
-                        size: 90, color: AppColors.primaryGreen.withAlpha(180)),
+                    child: Icon(
+                      item.icon,
+                      size: 90,
+                      color: AppColors.primaryGreen.withAlpha(180),
+                    ),
                   ),
                   Positioned(
                     top: 12,
                     left: 12,
                     child: Container(
                       padding: const EdgeInsets.symmetric(
-                          horizontal: 10, vertical: 5),
+                        horizontal: 10,
+                        vertical: 5,
+                      ),
                       decoration: BoxDecoration(
                         color: Colors.white.withAlpha(230),
                         borderRadius: BorderRadius.circular(20),
@@ -895,13 +938,18 @@ class _HomeScreenState extends State<HomeScreen> {
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: const [
-                          Icon(Icons.swap_horiz,
-                              size: 14, color: AppColors.primaryGreen),
+                          Icon(
+                            Icons.swap_horiz,
+                            size: 14,
+                            color: AppColors.primaryGreen,
+                          ),
                           SizedBox(width: 4),
                           Text(
                             'Za izmenjavo',
                             style: TextStyle(
-                                fontSize: 11, fontWeight: FontWeight.w600),
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
                         ],
                       ),
@@ -923,14 +971,18 @@ class _HomeScreenState extends State<HomeScreen> {
                     Text(
                       item.title,
                       style: const TextStyle(
-                          fontSize: 18, fontWeight: FontWeight.bold),
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
                     const SizedBox(height: 6),
                     Row(
                       children: [
                         Container(
                           padding: const EdgeInsets.symmetric(
-                              horizontal: 8, vertical: 2),
+                            horizontal: 8,
+                            vertical: 2,
+                          ),
                           decoration: BoxDecoration(
                             color: AppColors.lightGreen,
                             borderRadius: BorderRadius.circular(6),
@@ -938,27 +990,36 @@ class _HomeScreenState extends State<HomeScreen> {
                           child: Text(
                             item.size,
                             style: const TextStyle(
-                                fontSize: 12, fontWeight: FontWeight.bold),
+                              fontSize: 12,
+                              fontWeight: FontWeight.bold,
+                            ),
                           ),
                         ),
                         const SizedBox(width: 8),
                         Text(
                           item.condition,
                           style: const TextStyle(
-                              fontSize: 12, color: AppColors.textMuted),
+                            fontSize: 12,
+                            color: AppColors.textMuted,
+                          ),
                         ),
                       ],
                     ),
                     const SizedBox(height: 6),
                     Row(
                       children: [
-                        const Icon(Icons.location_on_outlined,
-                            size: 14, color: AppColors.textMuted),
+                        const Icon(
+                          Icons.location_on_outlined,
+                          size: 14,
+                          color: AppColors.textMuted,
+                        ),
                         const SizedBox(width: 2),
                         Text(
                           '${item.location} · ${item.distance}',
                           style: const TextStyle(
-                              fontSize: 12, color: AppColors.textMuted),
+                            fontSize: 12,
+                            color: AppColors.textMuted,
+                          ),
                         ),
                       ],
                     ),
@@ -975,13 +1036,18 @@ class _HomeScreenState extends State<HomeScreen> {
                           mainAxisSize: MainAxisSize.min,
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(item.title,
-                                style: const TextStyle(
-                                    fontSize: 20, fontWeight: FontWeight.bold)),
+                            Text(
+                              item.title,
+                              style: const TextStyle(
+                                fontSize: 20,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
                             const SizedBox(height: 8),
                             Text('Lastnik: ${item.ownerName}'),
                             Text(
-                                'Velikost: ${item.size} | Stanje: ${item.condition}'),
+                              'Velikost: ${item.size} | Stanje: ${item.condition}',
+                            ),
                             const SizedBox(height: 12),
                             Text(item.description),
                           ],
@@ -989,8 +1055,10 @@ class _HomeScreenState extends State<HomeScreen> {
                       ),
                     );
                   },
-                  icon: const Icon(Icons.info_outline,
-                      color: AppColors.textMuted),
+                  icon: const Icon(
+                    Icons.info_outline,
+                    color: AppColors.textMuted,
+                  ),
                 ),
               ],
             ),
@@ -1050,10 +1118,14 @@ class ExploreScreen extends StatelessWidget {
                           decoration: BoxDecoration(
                             color: item.placeholderColor,
                             borderRadius: const BorderRadius.vertical(
-                                top: Radius.circular(15)),
+                              top: Radius.circular(15),
+                            ),
                           ),
-                          child: Icon(item.icon,
-                              size: 48, color: AppColors.primaryGreen),
+                          child: Icon(
+                            item.icon,
+                            size: 48,
+                            color: AppColors.primaryGreen,
+                          ),
                         ),
                       ),
                       Padding(
@@ -1061,13 +1133,21 @@ class ExploreScreen extends StatelessWidget {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(item.title,
-                                style: const TextStyle(
-                                    fontWeight: FontWeight.bold, fontSize: 14)),
+                            Text(
+                              item.title,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 14,
+                              ),
+                            ),
                             const SizedBox(height: 2),
-                            Text('${item.size} · ${item.condition}',
-                                style: const TextStyle(
-                                    fontSize: 12, color: AppColors.textMuted)),
+                            Text(
+                              '${item.size} · ${item.condition}',
+                              style: const TextStyle(
+                                fontSize: 12,
+                                color: AppColors.textMuted,
+                              ),
+                            ),
                           ],
                         ),
                       ),
@@ -1102,8 +1182,9 @@ class AddClothingScreen extends StatefulWidget {
 
 class _AddClothingScreenState extends State<AddClothingScreen> {
   final _titleController = TextEditingController();
-  late final _locationController =
-      TextEditingController(text: widget.defaultLocation);
+  late final _locationController = TextEditingController(
+    text: widget.defaultLocation,
+  );
   final _descController = TextEditingController();
 
   String _selectedSize = 'M';
@@ -1116,21 +1197,20 @@ class _AddClothingScreenState extends State<AddClothingScreen> {
     'Kot novo',
     'Zelo dobro',
     'Dobro',
-    'Zadovoljivo'
+    'Zadovoljivo',
   ];
   final List<String> _categories = [
     'Majice',
     'Hlače',
     'Jakne',
     'Obleke',
-    'Dodatki'
+    'Dodatki',
   ];
 
   void _submit() {
     if (_titleController.text.trim().isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Vnesi ime oblačila.')),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('Vnesi ime oblačila.')));
       return;
     }
 
@@ -1165,8 +1245,10 @@ class _AddClothingScreenState extends State<AddClothingScreen> {
             style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
           ),
           const SizedBox(height: 16),
-          const Text('Fotografije',
-              style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+          const Text(
+            'Fotografije',
+            style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+          ),
           const SizedBox(height: 8),
           // 3 polja za nalaganje slik (simulacija v prototipu)
           Row(
@@ -1193,12 +1275,18 @@ class _AddClothingScreenState extends State<AddClothingScreen> {
                     ),
                     child: Center(
                       child: hasPhoto
-                          ? const Icon(Icons.checkroom,
-                              color: AppColors.primaryGreen, size: 32)
+                          ? const Icon(
+                              Icons.checkroom,
+                              color: AppColors.primaryGreen,
+                              size: 32,
+                            )
                           : (index == _photoCount
-                              ? const Icon(Icons.add,
-                                  color: AppColors.textMuted, size: 28)
-                              : const SizedBox.shrink()),
+                                ? const Icon(
+                                    Icons.add,
+                                    color: AppColors.textMuted,
+                                    size: 28,
+                                  )
+                                : const SizedBox.shrink()),
                     ),
                   ),
                 ),
@@ -1206,13 +1294,17 @@ class _AddClothingScreenState extends State<AddClothingScreen> {
             }),
           ),
           const SizedBox(height: 16),
-          const Text('Ime oblačila',
-              style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+          const Text(
+            'Ime oblačila',
+            style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+          ),
           const SizedBox(height: 6),
           _buildTextField(_titleController, 'npr. Pleten pulover'),
           const SizedBox(height: 14),
-          const Text('Kategorija',
-              style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+          const Text(
+            'Kategorija',
+            style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+          ),
           const SizedBox(height: 6),
           Wrap(
             spacing: 8,
@@ -1233,8 +1325,10 @@ class _AddClothingScreenState extends State<AddClothingScreen> {
             }).toList(),
           ),
           const SizedBox(height: 14),
-          const Text('Velikost',
-              style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+          const Text(
+            'Velikost',
+            style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+          ),
           const SizedBox(height: 6),
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -1271,8 +1365,10 @@ class _AddClothingScreenState extends State<AddClothingScreen> {
             }).toList(),
           ),
           const SizedBox(height: 14),
-          const Text('Stanje',
-              style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+          const Text(
+            'Stanje',
+            style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+          ),
           const SizedBox(height: 6),
           Wrap(
             spacing: 8,
@@ -1282,8 +1378,10 @@ class _AddClothingScreenState extends State<AddClothingScreen> {
               return GestureDetector(
                 onTap: () => setState(() => _selectedCondition = cond),
                 child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 8,
+                  ),
                   decoration: BoxDecoration(
                     color: selected ? AppColors.primaryGreen : Colors.white,
                     borderRadius: BorderRadius.circular(20),
@@ -1306,18 +1404,27 @@ class _AddClothingScreenState extends State<AddClothingScreen> {
             }).toList(),
           ),
           const SizedBox(height: 14),
-          const Text('Lokacija',
-              style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
-          const SizedBox(height: 6),
-          _buildTextField(_locationController, 'Ljubljana',
-              prefixIcon: Icons.location_on_outlined),
-          const SizedBox(height: 14),
-          const Text('Opis',
-              style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+          const Text(
+            'Lokacija',
+            style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+          ),
           const SizedBox(height: 6),
           _buildTextField(
-              _descController, 'Material, znamka, kako je bil nošen ...',
-              maxLines: 3),
+            _locationController,
+            'Ljubljana',
+            prefixIcon: Icons.location_on_outlined,
+          ),
+          const SizedBox(height: 14),
+          const Text(
+            'Opis',
+            style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+          ),
+          const SizedBox(height: 6),
+          _buildTextField(
+            _descController,
+            'Material, znamka, kako je bil nošen ...',
+            maxLines: 3,
+          ),
           const SizedBox(height: 22),
           SizedBox(
             width: double.infinity,
@@ -1342,8 +1449,12 @@ class _AddClothingScreenState extends State<AddClothingScreen> {
     );
   }
 
-  Widget _buildTextField(TextEditingController controller, String hint,
-      {int maxLines = 1, IconData? prefixIcon}) {
+  Widget _buildTextField(
+    TextEditingController controller,
+    String hint, {
+    int maxLines = 1,
+    IconData? prefixIcon,
+  }) {
     return Container(
       decoration: BoxDecoration(
         color: Colors.white,
@@ -1403,11 +1514,17 @@ class _MessagesScreenState extends State<MessagesScreen> {
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(_activeChat!.userName,
-                        style: const TextStyle(fontWeight: FontWeight.bold)),
-                    Text(_activeChat!.itemTitle,
-                        style: const TextStyle(
-                            fontSize: 12, color: AppColors.primaryGreen)),
+                    Text(
+                      _activeChat!.userName,
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                    Text(
+                      _activeChat!.itemTitle,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: AppColors.primaryGreen,
+                      ),
+                    ),
                   ],
                 ),
               ],
@@ -1420,12 +1537,15 @@ class _MessagesScreenState extends State<MessagesScreen> {
               itemBuilder: (context, index) {
                 final msg = _activeChat!.messages[index];
                 return Align(
-                  alignment:
-                      msg.isMe ? Alignment.centerRight : Alignment.centerLeft,
+                  alignment: msg.isMe
+                      ? Alignment.centerRight
+                      : Alignment.centerLeft,
                   child: Container(
                     margin: const EdgeInsets.only(bottom: 10),
                     padding: const EdgeInsets.symmetric(
-                        horizontal: 14, vertical: 10),
+                      horizontal: 14,
+                      vertical: 10,
+                    ),
                     decoration: BoxDecoration(
                       color: msg.isMe ? AppColors.primaryGreen : Colors.white,
                       borderRadius: BorderRadius.circular(16),
@@ -1463,11 +1583,13 @@ class _MessagesScreenState extends State<MessagesScreen> {
                   onPressed: () {
                     if (_msgController.text.trim().isEmpty) return;
                     setState(() {
-                      _activeChat!.messages.add(ChatMessage(
-                        text: _msgController.text.trim(),
-                        isMe: true,
-                        time: 'Zdaj',
-                      ));
+                      _activeChat!.messages.add(
+                        ChatMessage(
+                          text: _msgController.text.trim(),
+                          isMe: true,
+                          time: 'Zdaj',
+                        ),
+                      );
                       _msgController.clear();
                     });
                   },
@@ -1484,8 +1606,10 @@ class _MessagesScreenState extends State<MessagesScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text('Sporočila',
-              style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
+          const Text(
+            'Sporočila',
+            style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
+          ),
           const SizedBox(height: 16),
           Expanded(
             child: ListView.builder(
@@ -1505,251 +1629,19 @@ class _MessagesScreenState extends State<MessagesScreen> {
                       backgroundColor: AppColors.lightGreen,
                       child: Icon(Icons.person, color: AppColors.primaryGreen),
                     ),
-                    title: Text(chat.userName,
-                        style: const TextStyle(fontWeight: FontWeight.bold)),
-                    subtitle: Text(chat.messages.last.text,
-                        maxLines: 1, overflow: TextOverflow.ellipsis),
+                    title: Text(
+                      chat.userName,
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                    subtitle: Text(
+                      chat.messages.last.text,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                     trailing: const Icon(Icons.chevron_right),
                   ),
                 );
               },
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-// --- 5. ZASLON: PROFIL (Maja Novak + Moje objave) ---
-class ProfileScreen extends StatelessWidget {
-  final String name;
-  final String handle;
-  final String location;
-  final List<ClothingItem> myItems;
-  final Function(String newName, String newLocation) onUpdateProfile;
-  final Function(String id) onDeleteItem;
-
-  const ProfileScreen({
-    super.key,
-    required this.name,
-    required this.handle,
-    required this.location,
-    required this.myItems,
-    required this.onUpdateProfile,
-    required this.onDeleteItem,
-  });
-
-  void _showEditProfileDialog(BuildContext context) {
-    final nameCtrl = TextEditingController(text: name);
-    final locCtrl = TextEditingController(text: location);
-
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: Colors.white,
-        title: const Text('Uredi profil'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: nameCtrl,
-              decoration: const InputDecoration(labelText: 'Ime in priimek'),
-            ),
-            TextField(
-              controller: locCtrl,
-              decoration: const InputDecoration(labelText: 'Mesto'),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Prekliči')),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.primaryGreen,
-              foregroundColor: Colors.white,
-            ),
-            onPressed: () {
-              onUpdateProfile(nameCtrl.text.trim(), locCtrl.text.trim());
-              Navigator.pop(ctx);
-            },
-            child: const Text('Shrani'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Zgornji del profila (avatar + Maja Novak + Uredi profil)
-          Row(
-            children: [
-              Container(
-                width: 68,
-                height: 68,
-                decoration: BoxDecoration(
-                  color: AppColors.lightGreen,
-                  shape: BoxShape.circle,
-                  border: Border.all(color: AppColors.borderLight),
-                ),
-                child: const Icon(Icons.person,
-                    size: 40, color: AppColors.primaryGreen),
-              ),
-              const SizedBox(width: 16),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    name,
-                    style: const TextStyle(
-                        fontSize: 20, fontWeight: FontWeight.bold),
-                  ),
-                  const SizedBox(height: 6),
-                  OutlinedButton(
-                    onPressed: () => _showEditProfileDialog(context),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: AppColors.textDark,
-                      side: const BorderSide(color: AppColors.borderLight),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 18, vertical: 4),
-                      minimumSize: const Size(0, 32),
-                    ),
-                    child: const Text('Uredi profil',
-                        style: TextStyle(fontSize: 12)),
-                  ),
-                ],
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          Row(
-            children: [
-              const Icon(Icons.location_on_outlined,
-                  size: 16, color: AppColors.textMuted),
-              const SizedBox(width: 6),
-              Text(location,
-                  style: const TextStyle(
-                      fontSize: 13, color: AppColors.textMuted)),
-            ],
-          ),
-          const SizedBox(height: 6),
-          Row(
-            children: [
-              const Icon(Icons.alternate_email,
-                  size: 16, color: AppColors.textMuted),
-              const SizedBox(width: 6),
-              Text(handle,
-                  style: const TextStyle(
-                      fontSize: 13, color: AppColors.textMuted)),
-            ],
-          ),
-          const SizedBox(height: 24),
-          // Moje objave + števec oblačil
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              const Text(
-                'Moje objave',
-                style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
-              ),
-              Text(
-                '${myItems.length} oblačil',
-                style:
-                    const TextStyle(fontSize: 13, color: AppColors.textMuted),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          // 3-stolpčna mreža objav (kot v Figmi)
-          GridView.builder(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: 3,
-              crossAxisSpacing: 10,
-              mainAxisSpacing: 12,
-              childAspectRatio: 0.78,
-            ),
-            itemCount: myItems.length,
-            itemBuilder: (context, index) {
-              final item = myItems[index];
-              return GestureDetector(
-                onLongPress: () {
-                  showDialog(
-                    context: context,
-                    builder: (ctx) => AlertDialog(
-                      title: Text('Izbrišem "${item.title}"?'),
-                      actions: [
-                        TextButton(
-                            onPressed: () => Navigator.pop(ctx),
-                            child: const Text('Ne')),
-                        TextButton(
-                          onPressed: () {
-                            onDeleteItem(item.id);
-                            Navigator.pop(ctx);
-                          },
-                          child: const Text('Izbriši',
-                              style: TextStyle(color: Colors.red)),
-                        ),
-                      ],
-                    ),
-                  );
-                },
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: Container(
-                        width: double.infinity,
-                        decoration: BoxDecoration(
-                          color: item.placeholderColor,
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: Icon(item.icon,
-                            color: AppColors.primaryGreen, size: 32),
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      item.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                          fontSize: 11, fontWeight: FontWeight.w500),
-                    ),
-                  ],
-                ),
-              );
-            },
-          ),
-        const SizedBox(height: 32),
-          SizedBox(
-            width: double.infinity,
-            child: OutlinedButton.icon(
-              onPressed: () async {
-                await AuthService().logout();
-              },
-              icon: const Icon(Icons.logout),
-              label: const Text('Odjava'),
-              style: OutlinedButton.styleFrom(
-                foregroundColor: Colors.red,
-                side: const BorderSide(color: Colors.red),
-                padding: const EdgeInsets.symmetric(vertical: 14),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
             ),
           ),
         ],

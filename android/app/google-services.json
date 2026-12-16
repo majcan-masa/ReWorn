@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "47365109401",
+    "project_id": "reworn-5d99a",
+    "storage_bucket": "reworn-5d99a.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:47365109401:android:bfaf12142802c46b1cea08",
+        "android_client_info": {
+          "package_name": "com.si.reworn.reworn"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCVvM1BugNwjPBFFQ48WATxlLXRDxXg5Ng"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

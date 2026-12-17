@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 
 import 'app_colors.dart';
@@ -6,12 +8,11 @@ import 'models.dart';
 import 'profile_photo.dart';
 import 'user_profile.dart';
 
-// --- 5. ZASLON: PROFIL (podatki iz Firestore + Moje objave) ---
 class ProfileScreen extends StatelessWidget {
   final UserProfile profile;
   final List<ClothingItem> myItems;
   final AuthService authService;
-  final Function(String id) onDeleteItem;
+  final Future<void> Function(String id) onDeleteItem;
 
   const ProfileScreen({
     super.key,
@@ -23,16 +24,24 @@ class ProfileScreen extends StatelessWidget {
 
   void _snack(BuildContext context, String text) {
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(text), backgroundColor: AppColors.primaryGreen),
+      SnackBar(
+        content: Text(text),
+        backgroundColor: AppColors.primaryGreen,
+      ),
     );
   }
 
   Future<void> _changePhoto(BuildContext context) async {
     try {
       final photo = await pickProfilePhoto();
-      if (photo != null) await authService.updatePhoto(profile.uid, photo);
+
+      if (photo != null) {
+        await authService.updatePhoto(profile.uid, photo);
+      }
     } catch (_) {
-      if (context.mounted) _snack(context, 'Slike ni bilo mogoče shraniti.');
+      if (context.mounted) {
+        _snack(context, 'Slike ni bilo mogoče shraniti.');
+      }
     }
   }
 
@@ -51,12 +60,16 @@ class ProfileScreen extends StatelessWidget {
             TextField(
               key: const Key('editName'),
               controller: nameCtrl,
-              decoration: const InputDecoration(labelText: 'Ime in priimek'),
+              decoration: const InputDecoration(
+                labelText: 'Ime in priimek',
+              ),
             ),
             TextField(
               key: const Key('editLocation'),
               controller: locCtrl,
-              decoration: const InputDecoration(labelText: 'Kraj'),
+              decoration: const InputDecoration(
+                labelText: 'Kraj',
+              ),
             ),
           ],
         ),
@@ -72,16 +85,23 @@ class ProfileScreen extends StatelessWidget {
             ),
             onPressed: () async {
               Navigator.pop(ctx);
+
               try {
                 await authService.updateProfile(
                   profile.uid,
                   name: nameCtrl.text,
                   location: locCtrl.text,
                 );
-                if (context.mounted) _snack(context, 'Profil je shranjen.');
+
+                if (context.mounted) {
+                  _snack(context, 'Profil je shranjen.');
+                }
               } catch (_) {
                 if (context.mounted) {
-                  _snack(context, 'Profila ni bilo mogoče shraniti.');
+                  _snack(
+                    context,
+                    'Profila ni bilo mogoče shraniti.',
+                  );
                 }
               }
             },
@@ -89,24 +109,137 @@ class ProfileScreen extends StatelessWidget {
           ),
         ],
       ),
+    ).then((_) {
+      nameCtrl.dispose();
+      locCtrl.dispose();
+    });
+  }
+
+  Future<void> _confirmDelete(
+    BuildContext context,
+    ClothingItem item,
+  ) async {
+    final shouldDelete = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: Colors.white,
+        title: const Text('Izbriši objavo?'),
+        content: Text(
+          'Ali res želiš izbrisati oblačilo »${item.title}«?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Prekliči'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text(
+              'Izbriši',
+              style: TextStyle(color: Colors.red),
+            ),
+          ),
+        ],
+      ),
+    );
+
+    if (shouldDelete == true) {
+      await onDeleteItem(item.id);
+    }
+  }
+
+  Widget _infoRow(IconData icon, String text) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Row(
+        children: [
+          Icon(
+            icon,
+            size: 16,
+            color: AppColors.textMuted,
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              text,
+              style: const TextStyle(
+                fontSize: 13,
+                color: AppColors.textMuted,
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 
-  Widget _infoRow(IconData icon, String text) => Padding(
-    padding: const EdgeInsets.only(bottom: 6),
-    child: Row(
-      children: [
-        Icon(icon, size: 16, color: AppColors.textMuted),
-        const SizedBox(width: 6),
-        Expanded(
-          child: Text(
-            text,
-            style: const TextStyle(fontSize: 13, color: AppColors.textMuted),
-          ),
+  Widget _itemCard(BuildContext context, ClothingItem item) {
+    return GestureDetector(
+      onLongPress: () => _confirmDelete(context, item),
+      child: Card(
+        color: Colors.white,
+        clipBehavior: Clip.antiAlias,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: SizedBox(
+                width: double.infinity,
+                child: item.imageBase64 != null &&
+                        item.imageBase64!.isNotEmpty
+                    ? Image.memory(
+                        base64Decode(item.imageBase64!),
+                        fit: BoxFit.cover,
+                        errorBuilder: (context, error, stackTrace) {
+                          return Container(
+                            color: item.placeholderColor,
+                            child: Icon(
+                              item.icon,
+                              size: 50,
+                              color: AppColors.primaryGreen,
+                            ),
+                          );
+                        },
+                      )
+                    : Container(
+                        color: item.placeholderColor,
+                        child: Icon(
+                          item.icon,
+                          size: 50,
+                          color: AppColors.primaryGreen,
+                        ),
+                      ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.all(10),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    item.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text('${item.size} · ${item.condition}'),
+                  Text(
+                    item.location,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                ],
+              ),
+            ),
+          ],
         ),
-      ],
-    ),
-  );
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -115,12 +248,13 @@ class ProfileScreen extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Zgornji del profila (avatar + ime + Uredi profil)
           Row(
             children: [
               GestureDetector(
                 onTap: () => _changePhoto(context),
-                child: ProfileAvatar(photoBase64: profile.photoBase64),
+                child: ProfileAvatar(
+                  photoBase64: profile.photoBase64,
+                ),
               ),
               const SizedBox(width: 16),
               Expanded(
@@ -136,10 +270,13 @@ class ProfileScreen extends StatelessWidget {
                     ),
                     const SizedBox(height: 6),
                     OutlinedButton(
-                      onPressed: () => _showEditProfileDialog(context),
+                      onPressed: () =>
+                          _showEditProfileDialog(context),
                       style: OutlinedButton.styleFrom(
                         foregroundColor: AppColors.textDark,
-                        side: const BorderSide(color: AppColors.borderLight),
+                        side: const BorderSide(
+                          color: AppColors.borderLight,
+                        ),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(20),
                         ),
@@ -159,26 +296,39 @@ class ProfileScreen extends StatelessWidget {
               ),
             ],
           ),
+
           const SizedBox(height: 16),
+
           _infoRow(
             Icons.location_on_outlined,
-            profile.location.isEmpty ? 'Kraj ni vpisan' : profile.location,
+            profile.location.isEmpty
+                ? 'Kraj ni vpisan'
+                : profile.location,
           ),
-          _infoRow(Icons.alternate_email, profile.username),
+
+          _infoRow(
+            Icons.alternate_email,
+            profile.username,
+          ),
+
           _infoRow(
             Icons.my_location,
             profile.locationConsent
                 ? 'Uporaba lokacije je dovoljena'
                 : 'Uporaba lokacije ni dovoljena',
           ),
+
           const SizedBox(height: 24),
-          // Moje objave + števec oblačil
+
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               const Text(
                 'Moje objave',
-                style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+                style: TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.bold,
+                ),
               ),
               Text(
                 '${myItems.length} oblačil',
@@ -189,78 +339,35 @@ class ProfileScreen extends StatelessWidget {
               ),
             ],
           ),
+
           const SizedBox(height: 12),
-          // 3-stolpčna mreža objav (kot v Figmi)
-          GridView.builder(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+
+          if (myItems.isEmpty)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 28),
+              child: Center(
+                child: Text('Še nimaš objavljenih oblačil.'),
+              ),
+            )
+          else
+            GridView.builder(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              gridDelegate:
+                const SliverGridDelegateWithFixedCrossAxisCount(
               crossAxisCount: 3,
-              crossAxisSpacing: 10,
-              mainAxisSpacing: 12,
-              childAspectRatio: 0.78,
+              crossAxisSpacing: 8,
+              mainAxisSpacing: 10,
+              childAspectRatio: 0.62,
             ),
-            itemCount: myItems.length,
-            itemBuilder: (context, index) {
-              final item = myItems[index];
-              return GestureDetector(
-                onLongPress: () {
-                  showDialog(
-                    context: context,
-                    builder: (ctx) => AlertDialog(
-                      title: Text('Izbrišem "${item.title}"?'),
-                      actions: [
-                        TextButton(
-                          onPressed: () => Navigator.pop(ctx),
-                          child: const Text('Ne'),
-                        ),
-                        TextButton(
-                          onPressed: () {
-                            onDeleteItem(item.id);
-                            Navigator.pop(ctx);
-                          },
-                          child: const Text(
-                            'Izbriši',
-                            style: TextStyle(color: Colors.red),
-                          ),
-                        ),
-                      ],
-                    ),
-                  );
-                },
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: Container(
-                        width: double.infinity,
-                        decoration: BoxDecoration(
-                          color: item.placeholderColor,
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: Icon(
-                          item.icon,
-                          color: AppColors.primaryGreen,
-                          size: 32,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      item.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                  ],
-                ),
-              );
-            },
-          ),
+              itemCount: myItems.length,
+              itemBuilder: (context, index) {
+                return _itemCard(context, myItems[index]);
+              },
+            ),
+
           const SizedBox(height: 32),
+
           SizedBox(
             width: double.infinity,
             child: OutlinedButton.icon(

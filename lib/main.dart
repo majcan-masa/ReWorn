@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
@@ -7,19 +8,23 @@ import 'package:flutter/material.dart';
 import 'app_colors.dart';
 import 'auth_screen.dart';
 import 'auth_service.dart';
+import 'clothing_service.dart';
 import 'firebase_options.dart';
 import 'location_service.dart';
 import 'models.dart';
 import 'profile_screen.dart';
 import 'user_profile.dart';
+import 'dart:typed_data';
 
-export 'app_colors.dart';
-export 'models.dart';
+import 'package:flutter_image_compress/flutter_image_compress.dart';
+import 'package:image_picker/image_picker.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+  await Firebase.initializeApp(
+    options: DefaultFirebaseOptions.currentPlatform,
+  );
 
   runApp(
     ReWornApp(
@@ -29,7 +34,6 @@ Future<void> main() async {
   );
 }
 
-// --- GLAVNA APLIKACIJA ---
 class ReWornApp extends StatelessWidget {
   final AuthService authService;
   final LocationProvider locationProvider;
@@ -50,10 +54,7 @@ class ReWornApp extends StatelessWidget {
         scaffoldBackgroundColor: AppColors.background,
         colorScheme: ColorScheme.fromSeed(
           seedColor: AppColors.primaryGreen,
-          primary: AppColors.primaryGreen,
-          surface: AppColors.background,
         ),
-        fontFamily: 'Roboto',
       ),
       home: AuthGate(
         authService: authService,
@@ -88,7 +89,6 @@ class AuthGate extends StatelessWidget {
           return MainNavigationScreen(
             user: snapshot.data!,
             authService: authService,
-            locationProvider: locationProvider,
           );
         }
 
@@ -101,40 +101,38 @@ class AuthGate extends StatelessWidget {
   }
 }
 
-// --- GLAVNA NAVIGACIJA IN STANJE PROTOTIPA ---
 class MainNavigationScreen extends StatefulWidget {
   final User user;
   final AuthService authService;
-  final LocationProvider locationProvider;
 
   const MainNavigationScreen({
     super.key,
     required this.user,
     required this.authService,
-    required this.locationProvider,
   });
 
   @override
-  State<MainNavigationScreen> createState() => _MainNavigationScreenState();
+  State<MainNavigationScreen> createState() =>
+      _MainNavigationScreenState();
 }
 
 class _MainNavigationScreenState extends State<MainNavigationScreen> {
-  int _selectedIndex = 4;
+  final ClothingService _clothingService = ClothingService();
 
+  int _selectedIndex = 0;
   UserProfile? _profile;
   StreamSubscription<UserProfile?>? _profileSub;
-
-  String get _userName => _profile?.displayName ?? '';
-  String get _userLocation => _profile?.location ?? '';
 
   @override
   void initState() {
     super.initState();
-    // Posluša spremembe: ob registraciji profil nastane šele po prijavi
-    _profileSub = widget.authService.profileStream(widget.user.uid).listen((
-      profile,
-    ) {
-      if (profile != null && mounted) setState(() => _profile = profile);
+
+    _profileSub = widget.authService
+        .profileStream(widget.user.uid)
+        .listen((profile) {
+      if (mounted && profile != null) {
+        setState(() => _profile = profile);
+      }
     });
   }
 
@@ -144,530 +142,144 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
     super.dispose();
   }
 
-  // Začetna oblačila drugih uporabnikov za swipanje
-  final List<ClothingItem> _feedItems = [
-    ClothingItem(
-      id: '1',
-      title: 'Pleten pulover',
-      category: 'Majice',
-      size: 'M',
-      condition: 'Zelo dobro',
-      location: 'Ljubljana',
-      distance: '2 km',
-      description: 'Topel bež pleten pulover, nošen samo dvakrat. 100% bombaž.',
-      ownerName: 'Ana K.',
-      placeholderColor: const Color(0xFFDCD3C6),
-      icon: Icons.checkroom,
-    ),
-    ClothingItem(
-      id: '2',
-      title: 'Vintage jeans jakna',
-      category: 'Jakne',
-      size: 'L',
-      condition: 'Kot novo',
-      location: 'Ljubljana',
-      distance: '1.5 km',
-      description: 'Oversized svetlo modra jeans jakna, brez sledi uporabe.',
-      ownerName: 'Luka M.',
-      placeholderColor: const Color(0xFFC5D1D9),
-      icon: Icons.dry_cleaning,
-    ),
-    ClothingItem(
-      id: '3',
-      title: 'Lanena poletna obleka',
-      category: 'Obleke',
-      size: 'S',
-      condition: 'Zelo dobro',
-      location: 'Ljubljana',
-      distance: '3 km',
-      description: 'Zračna olivno zelena obleka, idealna za toplejše dni.',
-      ownerName: 'Sara P.',
-      placeholderColor: const Color(0xFFC8D3C5),
-      icon: Icons.woman,
-    ),
-    ClothingItem(
-      id: '4',
-      title: 'Široke črne hlače',
-      category: 'Hlače',
-      size: 'M',
-      condition: 'Dobro',
-      location: 'Ljubljana',
-      distance: '800 m',
-      description: 'Udobne hlače z visokim pasom, lepo padejo.',
-      ownerName: 'Nina T.',
-      placeholderColor: const Color(0xFFC9C9C9),
-      icon: Icons.straighten,
-    ),
-  ];
 
-  // Majine objave (iz Figme)
-  final List<ClothingItem> _myItems = [
-    ClothingItem(
-      id: 'm1',
-      title: 'Pleten pulover',
-      category: 'Majice',
-      size: 'M',
-      condition: 'Zelo dobro',
-      location: 'Ljubljana',
-      description: 'Moj najljubši pulover, iščem zamenjavo za jakno.',
-      ownerName: 'Maja Novak',
-      placeholderColor: const Color(0xFFDAD5CE),
-      icon: Icons.checkroom,
-      isMine: true,
-    ),
-    ClothingItem(
-      id: 'm2',
-      title: 'Jeans jakna',
-      category: 'Jakne',
-      size: 'M',
-      condition: 'Kot novo',
-      location: 'Ljubljana',
-      description: 'Klasična jeans jakna.',
-      ownerName: 'Maja Novak',
-      placeholderColor: const Color(0xFFCED6CE),
-      icon: Icons.dry_cleaning,
-      isMine: true,
-    ),
-    ClothingItem(
-      id: 'm3',
-      title: 'Lanena obleka',
-      category: 'Obleke',
-      size: 'S',
-      condition: 'Zelo dobro',
-      location: 'Ljubljana',
-      description: 'Bež lanena obleka.',
-      ownerName: 'Maja Novak',
-      placeholderColor: const Color(0xFFDED9CE),
-      icon: Icons.woman,
-      isMine: true,
-    ),
-    ClothingItem(
-      id: 'm4',
-      title: 'Športna majica',
-      category: 'Majice',
-      size: 'S',
-      condition: 'Dobro',
-      location: 'Ljubljana',
-      description: 'Lahka majica za tek.',
-      ownerName: 'Maja Novak',
-      placeholderColor: const Color(0xFFD5D7D2),
-      icon: Icons.fitness_center,
-      isMine: true,
-    ),
-    ClothingItem(
-      id: 'm5',
-      title: 'Volnen šal',
-      category: 'Dodatki',
-      size: 'M',
-      condition: 'Kot novo',
-      location: 'Ljubljana',
-      description: 'Mehak zimski šal.',
-      ownerName: 'Maja Novak',
-      placeholderColor: const Color(0xFFD6CEC2),
-      icon: Icons.checkroom,
-      isMine: true,
-    ),
-    ClothingItem(
-      id: 'm6',
-      title: 'Črne hlače',
-      category: 'Hlače',
-      size: 'M',
-      condition: 'Zelo dobro',
-      location: 'Ljubljana',
-      description: 'Klasične črne hlače.',
-      ownerName: 'Maja Novak',
-      placeholderColor: const Color(0xFFC8C9C7),
-      icon: Icons.straighten,
-      isMine: true,
-    ),
-  ];
+Future<void> _addClothing(ClothingItem item) async {
+  debugPrint('Klic funkcije _addClothing');
+  debugPrint('Oblačilo: ${item.title}');
+  debugPrint('Uporabnik: ${item.ownerId}');
 
-  // Aktivni pogovori (Matchi)
-  final List<ChatThread> _chats = [
-    ChatThread(
-      userName: 'Ana K.',
-      itemTitle: 'Bež jopica',
-      messages: [
-        ChatMessage(
-          text: 'Živjo! Všeč mi je tvoja jeans jakna. Bi zamenjali?',
-          isMe: false,
-          time: '14:20',
-        ),
-      ],
-    ),
-  ];
+  await _clothingService.addClothing(item);
 
-  void _addNewItem(ClothingItem newItem) {
-    setState(() {
-      _myItems.insert(0, newItem);
-      _selectedIndex = 4; // Preusmeri na profil, da se vidi nova objava
-    });
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Oblačilo uspešno objavljeno!'),
-        backgroundColor: AppColors.primaryGreen,
-      ),
-    );
-  }
+  if (!mounted) return;
 
-  void _handleMatch(ClothingItem likedItem, ClothingItem offeredMyItem) {
-    setState(() {
-      _chats.insert(
-        0,
-        ChatThread(
-          userName: likedItem.ownerName,
-          itemTitle: '${likedItem.title} ↔ ${offeredMyItem.title}',
-          messages: [
-            ChatMessage(
-              text:
-                  'Živjo! Predlagam zamenjavo: moj kos "${offeredMyItem.title}" za tvoj "${likedItem.title}".',
-              isMe: true,
-              time: 'Zdaj',
-            ),
-          ],
-        ),
-      );
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final List<Widget> screens = [
-      HomeScreen(
-        items: _feedItems,
-        myItems: _myItems,
-        location: _userLocation,
-        onMatchConfirmed: _handleMatch,
-      ),
-      ExploreScreen(allItems: _feedItems),
-      AddClothingScreen(
-        defaultLocation: _userLocation,
-        ownerName: _userName,
-        onPublish: _addNewItem,
-      ),
-      MessagesScreen(chats: _chats),
-      _profile == null
-          ? const Center(child: CircularProgressIndicator())
-          : ProfileScreen(
-              profile: _profile!,
-              myItems: _myItems,
-              authService: widget.authService,
-              onDeleteItem: (id) {
-                setState(() {
-                  _myItems.removeWhere((item) => item.id == id);
-                });
-              },
-            ),
-    ];
-
-    return Scaffold(
-      body: SafeArea(child: screens[_selectedIndex]),
-      bottomNavigationBar: Container(
-        decoration: const BoxDecoration(
-          color: Colors.white,
-          border: Border(top: BorderSide(color: AppColors.borderLight)),
-        ),
-        padding: const EdgeInsets.symmetric(vertical: 8),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.spaceAround,
-          children: [
-            _buildNavItem(0, Icons.home_outlined, Icons.home, 'Domov'),
-            _buildNavItem(1, Icons.search, Icons.search, 'Razišči'),
-            _buildCenterAddButton(),
-            _buildNavItem(
-              3,
-              Icons.chat_bubble_outline,
-              Icons.chat_bubble,
-              'Sporočila',
-            ),
-            _buildNavItem(4, Icons.person_outline, Icons.person, 'Profil'),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildNavItem(
-    int index,
-    IconData icon,
-    IconData activeIcon,
-    String label,
-  ) {
-    final isSelected = _selectedIndex == index;
-    return GestureDetector(
-      onTap: () => setState(() => _selectedIndex = index),
-      behavior: HitTestBehavior.opaque,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(
-            isSelected ? activeIcon : icon,
-            color: isSelected ? AppColors.primaryGreen : AppColors.textMuted,
-            size: 24,
-          ),
-          const SizedBox(height: 4),
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: isSelected ? FontWeight.w600 : FontWeight.normal,
-              color: isSelected ? AppColors.primaryGreen : AppColors.textMuted,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildCenterAddButton() {
-    return GestureDetector(
-      onTap: () => setState(() => _selectedIndex = 2),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 38,
-            height: 38,
-            decoration: const BoxDecoration(
-              color: AppColors.primaryGreen,
-              shape: BoxShape.circle,
-            ),
-            child: const Icon(Icons.add, color: Colors.white, size: 22),
-          ),
-          const SizedBox(height: 4),
-          const Text(
-            'Dodaj',
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w600,
-              color: AppColors.primaryGreen,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-// --- SKUPNA GLAVA (ReWorn + lokacija + iskalnik) ---
-class ReWornHeader extends StatelessWidget {
-  final String location;
-  final ValueChanged<String>? onSearchChanged;
-
-  const ReWornHeader({super.key, required this.location, this.onSearchChanged});
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'ReWorn',
-                    style: TextStyle(
-                      fontSize: 22,
-                      fontWeight: FontWeight.bold,
-                      color: AppColors.textDark,
-                    ),
-                  ),
-                  Row(
-                    children: [
-                      const Icon(
-                        Icons.location_on_outlined,
-                        size: 14,
-                        color: AppColors.textMuted,
-                      ),
-                      const SizedBox(width: 2),
-                      Text(
-                        '$location in okolica',
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: AppColors.textMuted,
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-              IconButton(
-                onPressed: () {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('Ni novih obvestil.')),
-                  );
-                },
-                icon: const Icon(
-                  Icons.notifications_none,
-                  color: AppColors.textDark,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Container(
-            height: 44,
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: AppColors.borderLight),
-            ),
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: Row(
-              children: [
-                const Icon(Icons.search, color: AppColors.textMuted, size: 20),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: TextField(
-                    onChanged: onSearchChanged,
-                    decoration: const InputDecoration(
-                      hintText: 'Poišči oblačilo, znamko ...',
-                      hintStyle: TextStyle(
-                        color: AppColors.textMuted,
-                        fontSize: 14,
-                      ),
-                      border: InputBorder.none,
-                      isDense: true,
-                    ),
-                  ),
-                ),
-                const Icon(Icons.tune, color: AppColors.textMuted, size: 20),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-// --- 1. ZASLON: DOMOV (Swipanje kartic) ---
-class HomeScreen extends StatefulWidget {
-  final List<ClothingItem> items;
-  final List<ClothingItem> myItems;
-  final String location;
-  final Function(ClothingItem liked, ClothingItem offered) onMatchConfirmed;
-
-  const HomeScreen({
-    super.key,
-    required this.items,
-    required this.myItems,
-    required this.location,
-    required this.onMatchConfirmed,
+  setState(() {
+    _selectedIndex = 4;
   });
 
-  @override
-  State<HomeScreen> createState() => _HomeScreenState();
+  ScaffoldMessenger.of(context).showSnackBar(
+    const SnackBar(
+      content: Text('Oblačilo je bilo uspešno objavljeno!'),
+    ),
+  );
 }
 
-class _HomeScreenState extends State<HomeScreen> {
-  String _selectedCategory = 'Vse';
-  String _searchQuery = '';
-  int _currentIndex = 0;
 
-  final List<String> _categories = [
-    'Vse',
-    'Majice',
-    'Hlače',
-    'Jakne',
-    'Obleke',
-  ];
+  Future<void> _deleteItem(String id) async {
+    try {
+      await _clothingService.deleteClothing(id);
 
-  List<ClothingItem> get _filteredItems {
-    return widget.items.where((item) {
-      final matchesCat =
-          _selectedCategory == 'Vse' || item.category == _selectedCategory;
-      final matchesSearch = item.title.toLowerCase().contains(
-        _searchQuery.toLowerCase(),
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Oblačilo je bilo izbrisano.'),
+        ),
       );
-      return matchesCat && matchesSearch;
-    }).toList();
+    } catch (e) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Napaka pri brisanju: $e'),
+        ),
+      );
+    }
   }
 
-  void _swipeLeft() {
-    setState(() {
-      _currentIndex++;
-    });
-  }
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<List<ClothingItem>>(
+      stream: _clothingService.getClothingItems(),
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const Scaffold(
+            body: Center(child: CircularProgressIndicator()),
+          );
+        }
 
-  void _swipeRight(ClothingItem item) {
-    // Prikaže okno za izbiro lastnega kosa za zamenjavo (kot v uporabniškem scenariju)
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      builder: (ctx) {
-        return Padding(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'Predlagaj izmenjavo!',
-                style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+        if (snapshot.hasError) {
+          return Scaffold(
+            body: Center(
+              child: Text(
+                'Napaka pri nalaganju oblačil: ${snapshot.error}',
               ),
-              const SizedBox(height: 6),
-              Text(
-                'Izberi svoj kos, ki ga ponujaš za "${item.title}":',
-                style: const TextStyle(color: AppColors.textMuted),
-              ),
-              const SizedBox(height: 16),
-              SizedBox(
-                height: 130,
-                child: ListView.builder(
-                  scrollDirection: Axis.horizontal,
-                  itemCount: widget.myItems.length,
-                  itemBuilder: (context, idx) {
-                    final myItem = widget.myItems[idx];
-                    return GestureDetector(
-                      onTap: () {
-                        Navigator.pop(ctx);
-                        widget.onMatchConfirmed(item, myItem);
-                        setState(() => _currentIndex++);
-                        _showMatchDialog(item, myItem);
-                      },
-                      child: Container(
-                        width: 110,
-                        margin: const EdgeInsets.only(right: 12),
-                        decoration: BoxDecoration(
-                          color: myItem.placeholderColor,
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(color: AppColors.primaryGreen),
-                        ),
-                        padding: const EdgeInsets.all(10),
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Icon(
-                              myItem.icon,
-                              size: 36,
-                              color: AppColors.primaryGreen,
-                            ),
-                            const SizedBox(height: 8),
-                            Text(
-                              myItem.title,
-                              textAlign: TextAlign.center,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    );
-                  },
+            ),
+          );
+        }
+
+        final allItems = snapshot.data ?? [];
+
+        // Oblačila trenutno prijavljenega uporabnika.
+        final myItems = allItems
+            .where((item) => item.ownerId == widget.user.uid)
+            .toList();
+
+        // Oblačila drugih uporabnikov.
+        final otherItems = allItems
+            .where((item) => item.ownerId != widget.user.uid)
+            .toList();
+
+        final screens = [
+          HomeScreen(
+          items: otherItems,
+          location: _profile?.location ?? '',
+        ),
+          ClothingListScreen(
+            title: 'Razišči vsa oblačila',
+            items: allItems,
+          ),
+          AddClothingScreen(
+            ownerId: widget.user.uid,
+            ownerName: _profile?.displayName ?? '',
+            location: _profile?.location ?? '',
+            onPublish: _addClothing,
+          ),
+          const Center(
+            child: Text('Sporočila'),
+          ),
+          _profile == null
+              ? const Center(
+                  child: CircularProgressIndicator(),
+                )
+              : ProfileScreen(
+                  profile: _profile!,
+                  myItems: myItems,
+                  authService: widget.authService,
+                  onDeleteItem: _deleteItem,
                 ),
+        ];
+
+        return Scaffold(
+          body: SafeArea(
+            child: screens[_selectedIndex],
+          ),
+          bottomNavigationBar: BottomNavigationBar(
+            currentIndex: _selectedIndex,
+            onTap: (index) {
+              setState(() => _selectedIndex = index);
+            },
+            type: BottomNavigationBarType.fixed,
+            selectedItemColor: AppColors.primaryGreen,
+            items: const [
+              BottomNavigationBarItem(
+                icon: Icon(Icons.home_outlined),
+                label: 'Domov',
+              ),
+              BottomNavigationBarItem(
+                icon: Icon(Icons.search),
+                label: 'Razišči',
+              ),
+              BottomNavigationBarItem(
+                icon: Icon(Icons.add_circle_outline),
+                label: 'Dodaj',
+              ),
+              BottomNavigationBarItem(
+                icon: Icon(Icons.chat_bubble_outline),
+                label: 'Sporočila',
+              ),
+              BottomNavigationBarItem(
+                icon: Icon(Icons.person_outline),
+                label: 'Profil',
               ),
             ],
           ),
@@ -675,504 +287,617 @@ class _HomeScreenState extends State<HomeScreen> {
       },
     );
   }
+}
 
-  void _showMatchDialog(ClothingItem liked, ClothingItem offered) {
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: Colors.white,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: const Text('Ujemanje! 🎉', textAlign: TextAlign.center),
-        content: Text(
-          'Predlog za zamenjavo (${offered.title} ↔ ${liked.title}) je bil poslan uporabniku ${liked.ownerName}. Pogovor najdeš v zavihku Sporočila.',
-          textAlign: TextAlign.center,
-        ),
-        actions: [
-          Center(
-            child: ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.primaryGreen,
-                foregroundColor: Colors.white,
-              ),
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Super!'),
-            ),
-          ),
-        ],
-      ),
-    );
+
+class HomeScreen extends StatefulWidget {
+  final List<ClothingItem> items;
+  final String location;
+
+  const HomeScreen({
+    super.key,
+    required this.items,
+    required this.location,
+  });
+
+  @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> {
+  int _currentIndex = 0;
+  String _selectedCategory = 'Vse';
+  String _searchText = '';
+
+  final List<String> _categories = [
+    'Vse',
+    'Majice',
+    'Hlače',
+    'Jakne',
+    'Obleke',
+    'Dodatki',
+  ];
+
+  List<ClothingItem> get _filteredItems {
+    return widget.items.where((item) {
+      final matchesCategory = _selectedCategory == 'Vse' ||
+          item.category.toLowerCase() ==
+              _selectedCategory.toLowerCase();
+
+      final search = _searchText.toLowerCase();
+      final matchesSearch = search.isEmpty ||
+          item.title.toLowerCase().contains(search) ||
+          item.category.toLowerCase().contains(search);
+
+      return matchesCategory && matchesSearch;
+    }).toList();
+  }
+
+  void _nextItem() {
+    final items = _filteredItems;
+
+    if (items.isEmpty) return;
+
+    setState(() {
+      _currentIndex++;
+
+      if (_currentIndex >= items.length) {
+        _currentIndex = 0;
+      }
+    });
+  }
+
+  @override
+  void didUpdateWidget(covariant HomeScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+
+    if (oldWidget.items != widget.items) {
+      _currentIndex = 0;
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final visibleList = _filteredItems;
-    final hasCards = _currentIndex < visibleList.length;
+    final items = _filteredItems;
+
+    if (items.isEmpty) {
+      return Column(
+        children: [
+          _buildHeader(),
+          const Expanded(
+            child: Center(
+              child: Text(
+                'Trenutno ni oblačil za prikaz.',
+                style: TextStyle(
+                  color: AppColors.textMuted,
+                ),
+              ),
+            ),
+          ),
+        ],
+      );
+    }
+
+    final safeIndex = _currentIndex % items.length;
+    final item = items[safeIndex];
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        ReWornHeader(
-          location: widget.location,
-          onSearchChanged: (val) => setState(() {
-            _searchQuery = val;
-            _currentIndex = 0;
-          }),
-        ),
-        // Kategorije (Vse, Majice, Hlače, Jakne, Obleke)
-        SizedBox(
-          height: 38,
-          child: ListView.builder(
+        _buildHeader(),
+
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: SingleChildScrollView(
             scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 20),
-            itemCount: _categories.length,
-            itemBuilder: (context, index) {
-              final cat = _categories[index];
-              final isSelected = _selectedCategory == cat;
-              return Padding(
-                padding: const EdgeInsets.only(right: 8),
-                child: ChoiceChip(
-                  label: Text(cat),
-                  selected: isSelected,
-                  onSelected: (_) {
-                    setState(() {
-                      _selectedCategory = cat;
-                      _currentIndex = 0;
-                    });
-                  },
-                  selectedColor: AppColors.primaryGreen,
-                  backgroundColor: Colors.white,
-                  labelStyle: TextStyle(
-                    color: isSelected ? Colors.white : AppColors.textDark,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w500,
-                  ),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(20),
+            child: Row(
+              children: _categories.map((category) {
+                final selected = _selectedCategory == category;
+
+                return Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: ChoiceChip(
+                    label: Text(category),
+                    selected: selected,
+                    onSelected: (_) {
+                      setState(() {
+                        _selectedCategory = category;
+                        _currentIndex = 0;
+                      });
+                    },
+                    selectedColor: AppColors.primaryGreen,
+                    backgroundColor: Colors.white,
+                    labelStyle: TextStyle(
+                      color: selected
+                          ? Colors.white
+                          : AppColors.textDark,
+                      fontWeight: FontWeight.w500,
+                      fontSize: 12,
+                    ),
                     side: BorderSide(
-                      color: isSelected
+                      color: selected
                           ? AppColors.primaryGreen
                           : AppColors.borderLight,
                     ),
                   ),
-                  showCheckmark: false,
-                ),
-              );
-            },
+                );
+              }).toList(),
+            ),
           ),
         ),
-        const SizedBox(height: 12),
+
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 20),
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 10),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: const [
-              Text(
+            children: [
+              const Text(
                 'Oblačila zate',
-                style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+                style: TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.bold,
+                  color: AppColors.textDark,
+                ),
               ),
               Text(
-                'Podrsaj levo ali desno',
-                style: TextStyle(fontSize: 12, color: AppColors.textMuted),
+                '${safeIndex + 1} / ${items.length}',
+                style: const TextStyle(
+                  fontSize: 12,
+                  color: AppColors.textMuted,
+                ),
               ),
             ],
           ),
         ),
-        const SizedBox(height: 10),
-        // Glavna kartica za swipanje
+
         Expanded(
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20),
-            child: hasCards
-                ? Dismissible(
-                    key: ValueKey(visibleList[_currentIndex].id),
-                    onDismissed: (direction) {
-                      final item = visibleList[_currentIndex];
-                      if (direction == DismissDirection.startToEnd) {
-                        _swipeRight(item);
-                      } else {
-                        _swipeLeft();
-                      }
-                    },
-                    child: _buildClothingCard(visibleList[_currentIndex]),
-                  )
-                : Center(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+            child: Card(
+              color: Colors.white,
+              elevation: 2,
+              clipBehavior: Clip.antiAlias,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(20),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: SizedBox(
+                      width: double.infinity,
+                      child: item.imageBase64 != null &&
+                              item.imageBase64!.isNotEmpty
+                          ? Container(
+                            color: Colors.white,
+                            width: double.infinity,
+                            child: Image.memory(
+                              base64Decode(item.imageBase64!),
+                              fit: BoxFit.contain,
+                              errorBuilder: (context, error, stackTrace) {
+                                return _imagePlaceholder(item);
+                              },
+                            ),
+                          )
+                          : _imagePlaceholder(item),
+                    ),
+                  ),
+
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
                     child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Icon(
-                          Icons.check_circle_outline,
-                          size: 54,
-                          color: AppColors.primaryGreen,
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                item.title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.bold,
+                                  color: AppColors.textDark,
+                                ),
+                              ),
+                            ),
+                            Icon(
+                              Icons.info_outline,
+                              color: AppColors.textMuted,
+                              size: 22,
+                            ),
+                          ],
                         ),
-                        const SizedBox(height: 12),
-                        const Text(
-                          'Pregledal/a si vsa oblačila!',
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.bold,
-                          ),
+                        const SizedBox(height: 7),
+                        Wrap(
+                          spacing: 7,
+                          children: [
+                            _detailChip(item.size),
+                            _detailChip(item.condition),
+                          ],
                         ),
                         const SizedBox(height: 8),
-                        TextButton(
-                          onPressed: () => setState(() => _currentIndex = 0),
-                          child: const Text('Prikaži ponovno'),
+                        Row(
+                          children: [
+                            const Icon(
+                              Icons.location_on_outlined,
+                              size: 15,
+                              color: AppColors.textMuted,
+                            ),
+                            const SizedBox(width: 4),
+                            Expanded(
+                              child: Text(
+                                item.location,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  color: AppColors.textMuted,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ],
-                    ),
-                  ),
-          ),
-        ),
-        // Spodnja gumba X in Srček (iz Figme)
-        if (hasCards)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 14),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Column(
-                  children: [
-                    GestureDetector(
-                      onTap: _swipeLeft,
-                      child: Container(
-                        width: 54,
-                        height: 54,
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          shape: BoxShape.circle,
-                          border: Border.all(color: AppColors.borderLight),
-                        ),
-                        child: const Icon(
-                          Icons.close,
-                          color: AppColors.textMuted,
-                          size: 26,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    const Text(
-                      '← Preskoči',
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: AppColors.textMuted,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(width: 36),
-                Column(
-                  children: [
-                    GestureDetector(
-                      onTap: () => _swipeRight(visibleList[_currentIndex]),
-                      child: Container(
-                        width: 54,
-                        height: 54,
-                        decoration: const BoxDecoration(
-                          color: AppColors.primaryGreen,
-                          shape: BoxShape.circle,
-                        ),
-                        child: const Icon(
-                          Icons.favorite,
-                          color: Colors.white,
-                          size: 26,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    const Text(
-                      'Všeč mi je →',
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: AppColors.primaryGreen,
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-      ],
-    );
-  }
-
-  Widget _buildClothingCard(ClothingItem item) {
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: AppColors.borderLight),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Slika oblačila + značka "Za izmenjavo"
-          Expanded(
-            child: Container(
-              width: double.infinity,
-              decoration: BoxDecoration(
-                color: item.placeholderColor,
-                borderRadius: const BorderRadius.vertical(
-                  top: Radius.circular(19),
-                ),
-              ),
-              child: Stack(
-                children: [
-                  Center(
-                    child: Icon(
-                      item.icon,
-                      size: 90,
-                      color: AppColors.primaryGreen.withAlpha(180),
-                    ),
-                  ),
-                  Positioned(
-                    top: 12,
-                    left: 12,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 5,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withAlpha(230),
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: const [
-                          Icon(
-                            Icons.swap_horiz,
-                            size: 14,
-                            color: AppColors.primaryGreen,
-                          ),
-                          SizedBox(width: 4),
-                          Text(
-                            'Za izmenjavo',
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ],
-                      ),
                     ),
                   ),
                 ],
               ),
             ),
           ),
-          // Podatki o oblačilu
-          Padding(
-            padding: const EdgeInsets.all(14),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      item.title,
-                      style: const TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.bold,
+        ),
+
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 10),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Column(
+                children: [
+                  SizedBox(
+                    width: 58,
+                    height: 58,
+                    child: OutlinedButton(
+                      onPressed: _nextItem,
+                      style: OutlinedButton.styleFrom(
+                        shape: const CircleBorder(),
+                        padding: EdgeInsets.zero,
+                        side: const BorderSide(
+                          color: AppColors.borderLight,
+                        ),
+                        backgroundColor: Colors.white,
+                      ),
+                      child: const Icon(
+                        Icons.close,
+                        size: 30,
+                        color: AppColors.textMuted,
                       ),
                     ),
-                    const SizedBox(height: 6),
-                    Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 2,
-                          ),
-                          decoration: BoxDecoration(
-                            color: AppColors.lightGreen,
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                          child: Text(
-                            item.size,
-                            style: const TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Text(
-                          item.condition,
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: AppColors.textMuted,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 6),
-                    Row(
-                      children: [
-                        const Icon(
-                          Icons.location_on_outlined,
-                          size: 14,
-                          color: AppColors.textMuted,
-                        ),
-                        const SizedBox(width: 2),
-                        Text(
-                          '${item.location} · ${item.distance}',
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: AppColors.textMuted,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-                IconButton(
-                  onPressed: () {
-                    showModalBottomSheet(
-                      context: context,
-                      backgroundColor: Colors.white,
-                      builder: (_) => Padding(
-                        padding: const EdgeInsets.all(24),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              item.title,
-                              style: const TextStyle(
-                                fontSize: 20,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                            const SizedBox(height: 8),
-                            Text('Lastnik: ${item.ownerName}'),
-                            Text(
-                              'Velikost: ${item.size} | Stanje: ${item.condition}',
-                            ),
-                            const SizedBox(height: 12),
-                            Text(item.description),
-                          ],
-                        ),
-                      ),
-                    );
-                  },
-                  icon: const Icon(
-                    Icons.info_outline,
-                    color: AppColors.textMuted,
                   ),
-                ),
-              ],
-            ),
+                  const SizedBox(height: 5),
+                  const Text(
+                    'Preskoči',
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: AppColors.textMuted,
+                    ),
+                  ),
+                ],
+              ),
+
+              const SizedBox(width: 55),
+
+              Column(
+                children: [
+                  SizedBox(
+                    width: 58,
+                    height: 58,
+                    child: ElevatedButton(
+                      onPressed: _nextItem,
+                      style: ElevatedButton.styleFrom(
+                        shape: const CircleBorder(),
+                        padding: EdgeInsets.zero,
+                        backgroundColor: AppColors.primaryGreen,
+                        elevation: 0,
+                      ),
+                      child: const Icon(
+                        Icons.favorite,
+                        size: 29,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 5),
+                  const Text(
+                    'Všeč mi je',
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: AppColors.primaryGreen,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+            ],
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
-}
 
-// --- 2. ZASLON: RAZIŠČI (Mreža vseh kosov) ---
-class ExploreScreen extends StatelessWidget {
-  final List<ClothingItem> allItems;
-
-  const ExploreScreen({super.key, required this.allItems});
-
-  @override
-  Widget build(BuildContext context) {
+  Widget _buildHeader() {
     return Padding(
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            'Razišči vsa oblačila',
-            style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
-          ),
-          const SizedBox(height: 4),
-          const Text(
-            'Pregled vseh kosov v tvoji bližini',
-            style: TextStyle(color: AppColors.textMuted),
-          ),
-          const SizedBox(height: 16),
-          Expanded(
-            child: GridView.builder(
-              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: 2,
-                crossAxisSpacing: 12,
-                mainAxisSpacing: 12,
-                childAspectRatio: 0.78,
+          Row(
+            children: [
+              const Text(
+                'ReWorn',
+                style: TextStyle(
+                  fontSize: 25,
+                  fontWeight: FontWeight.bold,
+                  color: AppColors.primaryGreen,
+                ),
               ),
-              itemCount: allItems.length,
-              itemBuilder: (context, index) {
-                final item = allItems[index];
-                return Container(
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: AppColors.borderLight),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                        child: Container(
-                          width: double.infinity,
-                          decoration: BoxDecoration(
-                            color: item.placeholderColor,
-                            borderRadius: const BorderRadius.vertical(
-                              top: Radius.circular(15),
-                            ),
-                          ),
-                          child: Icon(
-                            item.icon,
-                            size: 48,
-                            color: AppColors.primaryGreen,
-                          ),
-                        ),
-                      ),
-                      Padding(
-                        padding: const EdgeInsets.all(10),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              item.title,
-                              style: const TextStyle(
-                                fontWeight: FontWeight.bold,
-                                fontSize: 14,
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              '${item.size} · ${item.condition}',
-                              style: const TextStyle(
-                                fontSize: 12,
-                                color: AppColors.textMuted,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                );
-              },
+              const Spacer(),
+              IconButton(
+                onPressed: () {},
+                icon: const Icon(Icons.notifications_none),
+                color: AppColors.primaryGreen,
+              ),
+            ],
+          ),
+          Row(
+            children: [
+              const Icon(
+                Icons.location_on_outlined,
+                size: 14,
+                color: AppColors.textMuted,
+              ),
+              const SizedBox(width: 4),
+              Text(
+                widget.location.isEmpty
+                    ? 'Lokacija ni nastavljena'
+                    : widget.location,
+                style: const TextStyle(
+                  fontSize: 12,
+                  color: AppColors.textMuted,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            onChanged: (value) {
+              setState(() {
+                _searchText = value;
+                _currentIndex = 0;
+              });
+            },
+            decoration: InputDecoration(
+              hintText: 'Poišči oblačilo, znamko ...',
+              hintStyle: const TextStyle(fontSize: 12),
+              prefixIcon: const Icon(
+                Icons.search,
+                size: 20,
+              ),
+              filled: true,
+              fillColor: Colors.white,
+              contentPadding: const EdgeInsets.symmetric(vertical: 10),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(14),
+                borderSide: const BorderSide(
+                  color: AppColors.borderLight,
+                ),
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(14),
+                borderSide: const BorderSide(
+                  color: AppColors.borderLight,
+                ),
+              ),
             ),
           ),
         ],
       ),
     );
   }
+
+  Widget _imagePlaceholder(ClothingItem item) {
+    return Container(
+      color: item.placeholderColor,
+      child: Icon(
+        item.icon,
+        size: 65,
+        color: AppColors.primaryGreen,
+      ),
+    );
+  }
+
+  Widget _detailChip(String text) {
+    return Container(
+      padding: const EdgeInsets.symmetric(
+        horizontal: 9,
+        vertical: 4,
+      ),
+      decoration: BoxDecoration(
+        color: AppColors.background,
+        borderRadius: BorderRadius.circular(7),
+      ),
+      child: Text(
+        text,
+        style: const TextStyle(
+          fontSize: 11,
+          fontWeight: FontWeight.w600,
+          color: AppColors.textMuted,
+        ),
+      ),
+    );
+  }
 }
 
-// --- 3. ZASLON: DODAJ OBLEKO (natančno po Figmi) ---
-class AddClothingScreen extends StatefulWidget {
-  final String defaultLocation;
+
+class ClothingListScreen extends StatelessWidget {
+  final String title;
+  final List<ClothingItem> items;
+
+  const ClothingListScreen({
+    super.key,
+    required this.title,
+    required this.items,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.all(20),
+          child: Text(
+            title,
+            style: const TextStyle(
+              fontSize: 22,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+        ),
+        Expanded(
+          child: items.isEmpty
+              ? const Center(
+                  child: Text('Trenutno ni objavljenih oblačil.'),
+                )
+              : GridView.builder(
+                  padding: const EdgeInsets.all(16),
+                  gridDelegate:
+                    const SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: 3,
+                    crossAxisSpacing: 8,
+                    mainAxisSpacing: 10,
+                    childAspectRatio: 0.62,
+                  ),
+                  itemCount: items.length,
+                  itemBuilder: (context, index) {
+                    final item = items[index];
+
+                    return Card(
+                      color: Colors.white,
+                      clipBehavior: Clip.antiAlias,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            child: SizedBox(
+                              width: double.infinity,
+                              child: item.imageBase64 != null &&
+                                      item.imageBase64!.isNotEmpty
+                                  ? Image.memory(
+                                      base64Decode(item.imageBase64!),
+                                      fit: BoxFit.cover,
+                                    )
+                                  : Container(
+                                      color: item.placeholderColor,
+                                      child: Icon(
+                                        item.icon,
+                                        size: 50,
+                                        color: AppColors.primaryGreen,
+                                      ),
+                                    ),
+                            ),
+                          ),
+                          Padding(
+                            padding: const EdgeInsets.all(10),
+                            child: Column(
+                              crossAxisAlignment:
+                                  CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  item.title,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  '${item.size} · ${item.condition}',
+                                ),
+                                Text(
+                                  item.location,
+                                  style: const TextStyle(fontSize: 12),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+        ),
+      ],
+    );
+  }
+}
+
+class ProfileItemsScreen extends StatelessWidget {
   final String ownerName;
-  final ValueChanged<ClothingItem> onPublish;
+  final List<ClothingItem> items;
+
+  const ProfileItemsScreen({
+    super.key,
+    required this.ownerName,
+    required this.items,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Moj profil',
+                style: TextStyle(
+                  fontSize: 22,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(ownerName),
+              const SizedBox(height: 12),
+              Text('Moja oblačila (${items.length})'),
+            ],
+          ),
+        ),
+        Expanded(
+          child: ClothingListScreen(
+            title: '',
+            items: items,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class AddClothingScreen extends StatefulWidget {
+  final String ownerId;
+  final String ownerName;
+  final String location;
+  final Future<void> Function(ClothingItem) onPublish;
 
   const AddClothingScreen({
     super.key,
-    required this.defaultLocation,
+    required this.ownerId,
     required this.ownerName,
+    required this.location,
     required this.onPublish,
   });
 
@@ -1180,25 +905,26 @@ class AddClothingScreen extends StatefulWidget {
   State<AddClothingScreen> createState() => _AddClothingScreenState();
 }
 
+
 class _AddClothingScreenState extends State<AddClothingScreen> {
   final _titleController = TextEditingController();
-  late final _locationController = TextEditingController(
-    text: widget.defaultLocation,
-  );
-  final _descController = TextEditingController();
+  final _descriptionController = TextEditingController();
 
-  String _selectedSize = 'M';
-  String _selectedCondition = 'Zelo dobro';
-  String _selectedCategory = 'Majice';
-  int _photoCount = 0;
+  late final _locationController =
+      TextEditingController(text: widget.location);
 
-  final List<String> _sizes = ['XS', 'S', 'M', 'L', 'XL'];
-  final List<String> _conditions = [
-    'Kot novo',
-    'Zelo dobro',
-    'Dobro',
-    'Zadovoljivo',
-  ];
+  String _category = 'Majice';
+  String _size = 'M';
+  String _condition = 'Zelo dobro';
+
+  bool _isSaving = false;
+  bool _isPickingImage = false;
+
+  Uint8List? _selectedImageBytes;
+  String? _imageBase64;
+
+  final ImagePicker _imagePicker = ImagePicker();
+
   final List<String> _categories = [
     'Majice',
     'Hlače',
@@ -1207,30 +933,160 @@ class _AddClothingScreenState extends State<AddClothingScreen> {
     'Dodatki',
   ];
 
-  void _submit() {
+  final List<String> _sizes = [
+    'XS',
+    'S',
+    'M',
+    'L',
+    'XL',
+  ];
+
+  final List<String> _conditions = [
+    'Kot novo',
+    'Zelo dobro',
+    'Dobro',
+    'Zadovoljivo',
+  ];
+
+  @override
+  void dispose() {
+    _titleController.dispose();
+    _descriptionController.dispose();
+    _locationController.dispose();
+    super.dispose();
+  }
+
+  // Izbira fotografije iz galerije in stiskanje za Firestore.
+  Future<void> _pickImage() async {
+    if (_isPickingImage || _isSaving) return;
+
+    try {
+      final XFile? pickedFile = await _imagePicker.pickImage(
+        source: ImageSource.gallery,
+      );
+
+      if (pickedFile == null) return;
+
+      if (mounted) {
+        setState(() => _isPickingImage = true);
+      }
+
+      final originalBytes = await pickedFile.readAsBytes();
+
+      // Najprej poskusimo z dobro kakovostjo.
+      Uint8List compressedBytes =
+          await FlutterImageCompress.compressWithList(
+        originalBytes,
+        minWidth: 1000,
+        minHeight: 1000,
+        quality: 65,
+        format: CompressFormat.jpeg,
+        keepExif: false,
+      );
+
+      // Če je slika prevelika, jo dodatno zmanjšamo.
+      if (compressedBytes.length > 550 * 1024) {
+        compressedBytes = await FlutterImageCompress.compressWithList(
+          originalBytes,
+          minWidth: 800,
+          minHeight: 800,
+          quality: 50,
+          format: CompressFormat.jpeg,
+          keepExif: false,
+        );
+      }
+
+      // Zadnji poskus za zelo velike fotografije.
+      if (compressedBytes.length > 550 * 1024) {
+        compressedBytes = await FlutterImageCompress.compressWithList(
+          originalBytes,
+          minWidth: 650,
+          minHeight: 650,
+          quality: 40,
+          format: CompressFormat.jpeg,
+          keepExif: false,
+        );
+      }
+
+      if (compressedBytes.isEmpty ||
+          compressedBytes.length > 550 * 1024) {
+        throw Exception(
+          'Fotografija je prevelika. Poskusi z drugo fotografijo.',
+        );
+      }
+
+      if (!mounted) return;
+
+      setState(() {
+        _selectedImageBytes = compressedBytes;
+        _imageBase64 = base64Encode(compressedBytes);
+        _isPickingImage = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+
+      setState(() => _isPickingImage = false);
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Napaka pri izbiri fotografije: $e'),
+        ),
+      );
+    }
+  }
+
+  Future<void> _submit() async {
     if (_titleController.text.trim().isEmpty) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('Vnesi ime oblačila.')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Vnesi ime oblačila.'),
+        ),
+      );
       return;
     }
 
-    final newItem = ClothingItem(
+    setState(() => _isSaving = true);
+
+    final item = ClothingItem(
       id: DateTime.now().millisecondsSinceEpoch.toString(),
       title: _titleController.text.trim(),
-      category: _selectedCategory,
-      size: _selectedSize,
-      condition: _selectedCondition,
+      category: _category,
+      size: _size,
+      condition: _condition,
       location: _locationController.text.trim(),
-      description: _descController.text.trim().isEmpty
-          ? 'Brez dodatnega opisa.'
-          : _descController.text.trim(),
+      description: _descriptionController.text.trim(),
       ownerName: widget.ownerName,
+      ownerId: widget.ownerId,
+      imageBase64: _imageBase64,
+      createdAt: DateTime.now(),
       placeholderColor: const Color(0xFFD5DDD6),
       icon: Icons.checkroom,
       isMine: true,
     );
 
-    widget.onPublish(newItem);
+    try {
+      await widget.onPublish(item);
+
+      if (!mounted) return;
+
+      setState(() {
+        _titleController.clear();
+        _descriptionController.clear();
+        _selectedImageBytes = null;
+        _imageBase64 = null;
+        _isSaving = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+
+      setState(() => _isSaving = false);
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Napaka pri shranjevanju: $e'),
+        ),
+      );
+    }
   }
 
   @override
@@ -1241,407 +1097,189 @@ class _AddClothingScreenState extends State<AddClothingScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const Text(
-            'Dodaj obleko',
-            style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
+            'Dodaj oblačilo',
+            style: TextStyle(
+              fontSize: 22,
+              fontWeight: FontWeight.bold,
+            ),
           ),
-          const SizedBox(height: 16),
-          const Text(
-            'Fotografije',
-            style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
-          ),
-          const SizedBox(height: 8),
-          // 3 polja za nalaganje slik (simulacija v prototipu)
-          Row(
-            children: List.generate(3, (index) {
-              final hasPhoto = index < _photoCount;
-              return Expanded(
-                child: GestureDetector(
-                  onTap: () {
-                    setState(() {
-                      if (_photoCount < 3) _photoCount++;
-                    });
-                  },
-                  child: Container(
-                    height: 90,
-                    margin: EdgeInsets.only(right: index < 2 ? 10 : 0),
-                    decoration: BoxDecoration(
-                      color: hasPhoto ? AppColors.lightGreen : Colors.white,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(
-                        color: hasPhoto
-                            ? AppColors.primaryGreen
-                            : AppColors.borderLight,
-                      ),
-                    ),
-                    child: Center(
-                      child: hasPhoto
-                          ? const Icon(
-                              Icons.checkroom,
+          const SizedBox(height: 20),
+
+          // FOTOGRAFIJA
+          const Text('Fotografija'),
+          const SizedBox(height: 10),
+
+          GestureDetector(
+            onTap: _isSaving || _isPickingImage
+                ? null
+                : _pickImage,
+            child: Container(
+              width: double.infinity,
+              height: 210,
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: AppColors.primaryGreen.withOpacity(0.35),
+                ),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: _isPickingImage
+                  ? const Center(
+                      child: CircularProgressIndicator(),
+                    )
+                  : _selectedImageBytes != null
+                      ? Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            Image.memory(
+                              _selectedImageBytes!,
+                              fit: BoxFit.cover,
+                            ),
+                            Positioned(
+                              bottom: 0,
+                              left: 0,
+                              right: 0,
+                              child: Container(
+                                padding: const EdgeInsets.all(10),
+                                color: Colors.black54,
+                                child: const Text(
+                                  'Tapni za zamenjavo fotografije',
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        )
+                      : Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(
+                              Icons.add_a_photo_outlined,
+                              size: 42,
                               color: AppColors.primaryGreen,
-                              size: 32,
-                            )
-                          : (index == _photoCount
-                                ? const Icon(
-                                    Icons.add,
-                                    color: AppColors.textMuted,
-                                    size: 28,
-                                  )
-                                : const SizedBox.shrink()),
-                    ),
-                  ),
-                ),
-              );
-            }),
-          ),
-          const SizedBox(height: 16),
-          const Text(
-            'Ime oblačila',
-            style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
-          ),
-          const SizedBox(height: 6),
-          _buildTextField(_titleController, 'npr. Pleten pulover'),
-          const SizedBox(height: 14),
-          const Text(
-            'Kategorija',
-            style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
-          ),
-          const SizedBox(height: 6),
-          Wrap(
-            spacing: 8,
-            children: _categories.map((cat) {
-              final selected = _selectedCategory == cat;
-              return ChoiceChip(
-                label: Text(cat),
-                selected: selected,
-                onSelected: (_) => setState(() => _selectedCategory = cat),
-                selectedColor: AppColors.primaryGreen,
-                backgroundColor: Colors.white,
-                labelStyle: TextStyle(
-                  color: selected ? Colors.white : AppColors.textDark,
-                  fontSize: 12,
-                ),
-                showCheckmark: false,
-              );
-            }).toList(),
-          ),
-          const SizedBox(height: 14),
-          const Text(
-            'Velikost',
-            style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
-          ),
-          const SizedBox(height: 6),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: _sizes.map((size) {
-              final selected = _selectedSize == size;
-              return Expanded(
-                child: GestureDetector(
-                  onTap: () => setState(() => _selectedSize = size),
-                  child: Container(
-                    margin: const EdgeInsets.symmetric(horizontal: 3),
-                    padding: const EdgeInsets.symmetric(vertical: 10),
-                    decoration: BoxDecoration(
-                      color: selected ? AppColors.primaryGreen : Colors.white,
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(
-                        color: selected
-                            ? AppColors.primaryGreen
-                            : AppColors.borderLight,
-                      ),
-                    ),
-                    child: Center(
-                      child: Text(
-                        size,
-                        style: TextStyle(
-                          color: selected ? Colors.white : AppColors.textDark,
-                          fontWeight: FontWeight.w600,
-                          fontSize: 12,
+                            ),
+                            const SizedBox(height: 10),
+                            const Text(
+                              'Dodaj fotografijo oblačila',
+                              style: TextStyle(
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            const SizedBox(height: 5),
+                            const Text(
+                              'Izberi fotografijo iz galerije',
+                              style: TextStyle(
+                                color: Colors.grey,
+                                fontSize: 12,
+                              ),
+                            ),
+                          ],
                         ),
-                      ),
-                    ),
-                  ),
-                ),
+            ),
+          ),
+
+          const SizedBox(height: 20),
+
+          const Text('Ime oblačila'),
+          TextField(
+            controller: _titleController,
+            decoration: const InputDecoration(
+              hintText: 'npr. Pleten pulover',
+            ),
+          ),
+
+          const SizedBox(height: 16),
+          const Text('Kategorija'),
+          DropdownButtonFormField<String>(
+            initialValue: _category,
+            items: _categories.map((category) {
+              return DropdownMenuItem(
+                value: category,
+                child: Text(category),
               );
             }).toList(),
+            onChanged: (value) {
+              if (value != null) {
+                setState(() => _category = value);
+              }
+            },
           ),
-          const SizedBox(height: 14),
-          const Text(
-            'Stanje',
-            style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
-          ),
-          const SizedBox(height: 6),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: _conditions.map((cond) {
-              final selected = _selectedCondition == cond;
-              return GestureDetector(
-                onTap: () => setState(() => _selectedCondition = cond),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 8,
-                  ),
-                  decoration: BoxDecoration(
-                    color: selected ? AppColors.primaryGreen : Colors.white,
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(
-                      color: selected
-                          ? AppColors.primaryGreen
-                          : AppColors.borderLight,
-                    ),
-                  ),
-                  child: Text(
-                    cond,
-                    style: TextStyle(
-                      color: selected ? Colors.white : AppColors.textDark,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                ),
+
+          const SizedBox(height: 16),
+          const Text('Velikost'),
+          DropdownButtonFormField<String>(
+            initialValue: _size,
+            items: _sizes.map((size) {
+              return DropdownMenuItem(
+                value: size,
+                child: Text(size),
               );
             }).toList(),
+            onChanged: (value) {
+              if (value != null) {
+                setState(() => _size = value);
+              }
+            },
           ),
-          const SizedBox(height: 14),
-          const Text(
-            'Lokacija',
-            style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+
+          const SizedBox(height: 16),
+          const Text('Stanje'),
+          DropdownButtonFormField<String>(
+            initialValue: _condition,
+            items: _conditions.map((condition) {
+              return DropdownMenuItem(
+                value: condition,
+                child: Text(condition),
+              );
+            }).toList(),
+            onChanged: (value) {
+              if (value != null) {
+                setState(() => _condition = value);
+              }
+            },
           ),
-          const SizedBox(height: 6),
-          _buildTextField(
-            _locationController,
-            'Ljubljana',
-            prefixIcon: Icons.location_on_outlined,
+
+          const SizedBox(height: 16),
+          const Text('Lokacija'),
+          TextField(
+            controller: _locationController,
+            decoration: const InputDecoration(
+              hintText: 'Lokacija',
+            ),
           ),
-          const SizedBox(height: 14),
-          const Text(
-            'Opis',
-            style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
-          ),
-          const SizedBox(height: 6),
-          _buildTextField(
-            _descController,
-            'Material, znamka, kako je bil nošen ...',
+
+          const SizedBox(height: 16),
+          const Text('Opis'),
+          TextField(
+            controller: _descriptionController,
             maxLines: 3,
+            decoration: const InputDecoration(
+              hintText: 'Opiši oblačilo ...',
+            ),
           ),
-          const SizedBox(height: 22),
+
+          const SizedBox(height: 24),
           SizedBox(
             width: double.infinity,
-            height: 48,
             child: ElevatedButton(
-              onPressed: _submit,
+              onPressed: _isSaving || _isPickingImage
+                  ? null
+                  : _submit,
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppColors.primaryGreen,
                 foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
-                ),
+                padding: const EdgeInsets.all(15),
               ),
-              child: const Text(
-                'Objavi oblačilo',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildTextField(
-    TextEditingController controller,
-    String hint, {
-    int maxLines = 1,
-    IconData? prefixIcon,
-  }) {
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.borderLight),
-      ),
-      padding: const EdgeInsets.symmetric(horizontal: 12),
-      child: TextField(
-        controller: controller,
-        maxLines: maxLines,
-        decoration: InputDecoration(
-          hintText: hint,
-          hintStyle: const TextStyle(color: AppColors.textMuted, fontSize: 13),
-          border: InputBorder.none,
-          prefixIcon: prefixIcon != null
-              ? Icon(prefixIcon, size: 18, color: AppColors.textMuted)
-              : null,
-        ),
-      ),
-    );
-  }
-}
-
-// --- 4. ZASLON: SPOROČILA (Pogovori po matchu) ---
-class MessagesScreen extends StatefulWidget {
-  final List<ChatThread> chats;
-
-  const MessagesScreen({super.key, required this.chats});
-
-  @override
-  State<MessagesScreen> createState() => _MessagesScreenState();
-}
-
-class _MessagesScreenState extends State<MessagesScreen> {
-  ChatThread? _activeChat;
-  final _msgController = TextEditingController();
-
-  @override
-  Widget build(BuildContext context) {
-    if (_activeChat != null) {
-      return Column(
-        children: [
-          Container(
-            padding: const EdgeInsets.all(12),
-            color: Colors.white,
-            child: Row(
-              children: [
-                IconButton(
-                  icon: const Icon(Icons.arrow_back),
-                  onPressed: () => setState(() => _activeChat = null),
-                ),
-                const CircleAvatar(
-                  backgroundColor: AppColors.lightGreen,
-                  child: Icon(Icons.person, color: AppColors.primaryGreen),
-                ),
-                const SizedBox(width: 10),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      _activeChat!.userName,
-                      style: const TextStyle(fontWeight: FontWeight.bold),
-                    ),
-                    Text(
-                      _activeChat!.itemTitle,
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: AppColors.primaryGreen,
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-          Expanded(
-            child: ListView.builder(
-              padding: const EdgeInsets.all(16),
-              itemCount: _activeChat!.messages.length,
-              itemBuilder: (context, index) {
-                final msg = _activeChat!.messages[index];
-                return Align(
-                  alignment: msg.isMe
-                      ? Alignment.centerRight
-                      : Alignment.centerLeft,
-                  child: Container(
-                    margin: const EdgeInsets.only(bottom: 10),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 10,
-                    ),
-                    decoration: BoxDecoration(
-                      color: msg.isMe ? AppColors.primaryGreen : Colors.white,
-                      borderRadius: BorderRadius.circular(16),
-                      border: msg.isMe
-                          ? null
-                          : Border.all(color: AppColors.borderLight),
-                    ),
-                    child: Text(
-                      msg.text,
-                      style: TextStyle(
-                        color: msg.isMe ? Colors.white : AppColors.textDark,
-                      ),
-                    ),
-                  ),
-                );
-              },
-            ),
-          ),
-          Container(
-            padding: const EdgeInsets.all(12),
-            color: Colors.white,
-            child: Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _msgController,
-                    decoration: const InputDecoration(
-                      hintText: 'Napiši sporočilo za prevzem ...',
-                      border: InputBorder.none,
-                    ),
-                  ),
-                ),
-                IconButton(
-                  icon: const Icon(Icons.send, color: AppColors.primaryGreen),
-                  onPressed: () {
-                    if (_msgController.text.trim().isEmpty) return;
-                    setState(() {
-                      _activeChat!.messages.add(
-                        ChatMessage(
-                          text: _msgController.text.trim(),
-                          isMe: true,
-                          time: 'Zdaj',
-                        ),
-                      );
-                      _msgController.clear();
-                    });
-                  },
-                ),
-              ],
-            ),
-          ),
-        ],
-      );
-    }
-
-    return Padding(
-      padding: const EdgeInsets.all(20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text(
-            'Sporočila',
-            style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
-          ),
-          const SizedBox(height: 16),
-          Expanded(
-            child: ListView.builder(
-              itemCount: widget.chats.length,
-              itemBuilder: (context, index) {
-                final chat = widget.chats[index];
-                return Card(
-                  color: Colors.white,
-                  elevation: 0,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
-                    side: const BorderSide(color: AppColors.borderLight),
-                  ),
-                  child: ListTile(
-                    onTap: () => setState(() => _activeChat = chat),
-                    leading: const CircleAvatar(
-                      backgroundColor: AppColors.lightGreen,
-                      child: Icon(Icons.person, color: AppColors.primaryGreen),
-                    ),
-                    title: Text(
-                      chat.userName,
-                      style: const TextStyle(fontWeight: FontWeight.bold),
-                    ),
-                    subtitle: Text(
-                      chat.messages.last.text,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    trailing: const Icon(Icons.chevron_right),
-                  ),
-                );
-              },
+              child: _isSaving
+                  ? const CircularProgressIndicator(
+                      color: Colors.white,
+                    )
+                  : const Text('Objavi oblačilo'),
             ),
           ),
         ],

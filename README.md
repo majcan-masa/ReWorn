@@ -49,3 +49,11 @@ Aplikacija je sestavljena iz petih glavnih zaslonov:
 - **FCM (Firebase Cloud Messaging)** – obvestila in komunikacija med uporabniki
 
 
+## Trenutno stanje aplikacije
+
+- celoten GUI
+- registracija in prijava
+- dodajanje novih oblačil in slik
+- povezava s Firebase (in firestore)
+  
+

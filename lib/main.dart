@@ -8,6 +8,8 @@ import 'package:flutter/material.dart';
 import 'app_colors.dart';
 import 'auth_screen.dart';
 import 'auth_service.dart';
+import 'categories.dart';
+import 'category_picker.dart';
 import 'clothing_service.dart';
 import 'firebase_options.dart';
 import 'location_service.dart';
@@ -37,11 +39,13 @@ Future<void> main() async {
 class ReWornApp extends StatelessWidget {
   final AuthService authService;
   final LocationProvider locationProvider;
+  final ClothingService? clothingService;
 
   const ReWornApp({
     super.key,
     required this.authService,
     required this.locationProvider,
+    this.clothingService,
   });
 
   @override
@@ -59,6 +63,7 @@ class ReWornApp extends StatelessWidget {
       home: AuthGate(
         authService: authService,
         locationProvider: locationProvider,
+        clothingService: clothingService,
       ),
     );
   }
@@ -67,11 +72,13 @@ class ReWornApp extends StatelessWidget {
 class AuthGate extends StatelessWidget {
   final AuthService authService;
   final LocationProvider locationProvider;
+  final ClothingService? clothingService;
 
   const AuthGate({
     super.key,
     required this.authService,
     required this.locationProvider,
+    this.clothingService,
   });
 
   @override
@@ -89,6 +96,7 @@ class AuthGate extends StatelessWidget {
           return MainNavigationScreen(
             user: snapshot.data!,
             authService: authService,
+            clothingService: clothingService,
           );
         }
 
@@ -104,11 +112,13 @@ class AuthGate extends StatelessWidget {
 class MainNavigationScreen extends StatefulWidget {
   final User user;
   final AuthService authService;
+  final ClothingService? clothingService;
 
   const MainNavigationScreen({
     super.key,
     required this.user,
     required this.authService,
+    this.clothingService,
   });
 
   @override
@@ -117,7 +127,13 @@ class MainNavigationScreen extends StatefulWidget {
 }
 
 class _MainNavigationScreenState extends State<MainNavigationScreen> {
-  final ClothingService _clothingService = ClothingService();
+  late final ClothingService _clothingService =
+      widget.clothingService ?? ClothingService();
+
+  // En sam tok za ves čas prijave. Če bi ga ustvarili v build(), bi se
+  // oblačila ob vsakem kliku v navigaciji znova prenesla iz Firestore.
+  late final Stream<List<ClothingItem>> _itemsStream =
+      _clothingService.getClothingItems();
 
   int _selectedIndex = 0;
   UserProfile? _profile;
@@ -189,7 +205,7 @@ Future<void> _addClothing(ClothingItem item) async {
   @override
   Widget build(BuildContext context) {
     return StreamBuilder<List<ClothingItem>>(
-      stream: _clothingService.getClothingItems(),
+      stream: _itemsStream,
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
           return const Scaffold(
@@ -309,20 +325,16 @@ class _HomeScreenState extends State<HomeScreen> {
   String _selectedCategory = 'Vse';
   String _searchText = '';
 
+  // Na domačem zaslonu filtriramo po skupinah: »Hlače« pokaže tudi kavbojke.
   final List<String> _categories = [
     'Vse',
-    'Majice',
-    'Hlače',
-    'Jakne',
-    'Obleke',
-    'Dodatki',
+    for (final group in categoryGroups) group.name,
   ];
 
   List<ClothingItem> get _filteredItems {
     return widget.items.where((item) {
       final matchesCategory = _selectedCategory == 'Vse' ||
-          item.category.toLowerCase() ==
-              _selectedCategory.toLowerCase();
+          groupOf(item.category).name == _selectedCategory;
 
       final search = _searchText.toLowerCase();
       final matchesSearch = search.isEmpty ||
@@ -364,6 +376,7 @@ class _HomeScreenState extends State<HomeScreen> {
       return Column(
         children: [
           _buildHeader(),
+          _buildCategoryChips(),
           const Expanded(
             child: Center(
               child: Text(
@@ -386,45 +399,7 @@ class _HomeScreenState extends State<HomeScreen> {
       children: [
         _buildHeader(),
 
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: _categories.map((category) {
-                final selected = _selectedCategory == category;
-
-                return Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: ChoiceChip(
-                    label: Text(category),
-                    selected: selected,
-                    onSelected: (_) {
-                      setState(() {
-                        _selectedCategory = category;
-                        _currentIndex = 0;
-                      });
-                    },
-                    selectedColor: AppColors.primaryGreen,
-                    backgroundColor: Colors.white,
-                    labelStyle: TextStyle(
-                      color: selected
-                          ? Colors.white
-                          : AppColors.textDark,
-                      fontWeight: FontWeight.w500,
-                      fontSize: 12,
-                    ),
-                    side: BorderSide(
-                      color: selected
-                          ? AppColors.primaryGreen
-                          : AppColors.borderLight,
-                    ),
-                  ),
-                );
-              }).toList(),
-            ),
-          ),
-        ),
+        _buildCategoryChips(),
 
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 14, 20, 10),
@@ -623,6 +598,48 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         ),
       ],
+    );
+  }
+
+  Widget _buildCategoryChips() {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          children: _categories.map((category) {
+            final selected = _selectedCategory == category;
+
+            return Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: ChoiceChip(
+                label: Text(category),
+                selected: selected,
+                onSelected: (_) {
+                  setState(() {
+                    _selectedCategory = category;
+                    _currentIndex = 0;
+                  });
+                },
+                selectedColor: AppColors.primaryGreen,
+                backgroundColor: Colors.white,
+                labelStyle: TextStyle(
+                  color: selected
+                      ? Colors.white
+                      : AppColors.textDark,
+                  fontWeight: FontWeight.w500,
+                  fontSize: 12,
+                ),
+                side: BorderSide(
+                  color: selected
+                      ? AppColors.primaryGreen
+                      : AppColors.borderLight,
+                ),
+              ),
+            );
+          }).toList(),
+        ),
+      ),
     );
   }
 
@@ -913,7 +930,7 @@ class _AddClothingScreenState extends State<AddClothingScreen> {
   late final _locationController =
       TextEditingController(text: widget.location);
 
-  String _category = 'Majice';
+  String? _category;
   String _size = 'M';
   String _condition = 'Zelo dobro';
 
@@ -925,21 +942,10 @@ class _AddClothingScreenState extends State<AddClothingScreen> {
 
   final ImagePicker _imagePicker = ImagePicker();
 
-  final List<String> _categories = [
-    'Majice',
-    'Hlače',
-    'Jakne',
-    'Obleke',
-    'Dodatki',
-  ];
-
-  final List<String> _sizes = [
-    'XS',
-    'S',
-    'M',
-    'L',
-    'XL',
-  ];
+  // Velikosti so odvisne od kategorije: obutev ima številke, ostalo XS–XXL.
+  List<String> get _sizes => _category == null
+      ? clothingSizes
+      : groupOf(_category!).sizes;
 
   final List<String> _conditions = [
     'Kot novo',
@@ -1035,6 +1041,21 @@ class _AddClothingScreenState extends State<AddClothingScreen> {
     }
   }
 
+  Future<void> _pickCategory() async {
+    final category = await showCategoryPicker(context, selected: _category);
+
+    if (category == null || !mounted) return;
+
+    setState(() {
+      _category = category;
+
+      // Prejšnja velikost morda ne obstaja več (npr. M pri supergah).
+      if (!_sizes.contains(_size)) {
+        _size = _sizes.first;
+      }
+    });
+  }
+
   Future<void> _submit() async {
     if (_titleController.text.trim().isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -1045,12 +1066,22 @@ class _AddClothingScreenState extends State<AddClothingScreen> {
       return;
     }
 
+    final category = _category;
+    if (category == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Izberi kategorijo oblačila.'),
+        ),
+      );
+      return;
+    }
+
     setState(() => _isSaving = true);
 
     final item = ClothingItem(
       id: DateTime.now().millisecondsSinceEpoch.toString(),
       title: _titleController.text.trim(),
-      category: _category,
+      category: category,
       size: _size,
       condition: _condition,
       location: _locationController.text.trim(),
@@ -1195,24 +1226,24 @@ class _AddClothingScreenState extends State<AddClothingScreen> {
 
           const SizedBox(height: 16),
           const Text('Kategorija'),
-          DropdownButtonFormField<String>(
-            initialValue: _category,
-            items: _categories.map((category) {
-              return DropdownMenuItem(
-                value: category,
-                child: Text(category),
-              );
-            }).toList(),
-            onChanged: (value) {
-              if (value != null) {
-                setState(() => _category = value);
-              }
-            },
+          InkWell(
+            key: const Key('categoryField'),
+            onTap: _isSaving ? null : _pickCategory,
+            child: InputDecorator(
+              isEmpty: _category == null,
+              decoration: const InputDecoration(
+                hintText: 'Izberi, npr. kavbojke ali pulover',
+                suffixIcon: Icon(Icons.keyboard_arrow_down),
+              ),
+              child: _category == null ? null : Text(_category!),
+            ),
           ),
 
           const SizedBox(height: 16),
           const Text('Velikost'),
           DropdownButtonFormField<String>(
+            // Nov ključ ponastavi polje, ko se zamenja seznam velikosti.
+            key: ValueKey(_sizes),
             initialValue: _size,
             items: _sizes.map((size) {
               return DropdownMenuItem(

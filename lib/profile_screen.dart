@@ -109,10 +109,7 @@ class ProfileScreen extends StatelessWidget {
           ),
         ],
       ),
-    ).then((_) {
-      nameCtrl.dispose();
-      locCtrl.dispose();
-    });
+    );
   }
 
   Future<void> _confirmDelete(

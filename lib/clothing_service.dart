@@ -5,15 +5,19 @@ import 'package:flutter/foundation.dart';
 import 'models.dart';
 
 class ClothingService {
-  final CollectionReference<Map<String, dynamic>> _clothingCollection =
-      FirebaseFirestore.instance.collection('clothingItems');
+  final FirebaseFirestore _db;
+
+  ClothingService({FirebaseFirestore? db})
+      : _db = db ?? FirebaseFirestore.instance;
+
+  CollectionReference<Map<String, dynamic>> get _clothingCollection =>
+      _db.collection('clothingItems');
 
   Future<void> addClothing(ClothingItem item) async {
     final document = _clothingCollection.doc(item.id);
     final data = item.toMap();
 
     debugPrint('========== SHRANJEVANJE OBLAČILA ==========');
-    debugPrint('Firebase projekt: ${FirebaseFirestore.instance.app.options.projectId}');
     debugPrint('Kolekcija: clothingItems');
     debugPrint('ID dokumenta: ${item.id}');
     debugPrint('Podatki: ${data.keys.toList()}');
@@ -21,7 +25,6 @@ class ClothingService {
     try {
       await document.set(data);
 
-      // Preverimo, ali dokument res obstaja na strežniku.
       final savedDocument = await document.get(
         const GetOptions(source: Source.server),
       );

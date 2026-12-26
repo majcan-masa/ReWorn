@@ -141,10 +141,13 @@ void main() {
 
     await tester.enterText(find.byType(TextField).first, 'Bele superge');
     await tester.pumpAndSettle();
+
+    // Brez kategorije objava ni mogoča.
     await tapVisible(find.text('Objavi oblačilo'));
     expect(find.text('Izberi kategorijo oblačila.'), findsOneWidget);
     expect((await db.collection('clothingItems').get()).docs, isEmpty);
     await tester.pumpAndSettle(const Duration(seconds: 5));
+
     await tapVisible(find.byKey(const Key('categoryField')));
     await tester.scrollUntilVisible(
       find.byKey(const ValueKey('category-Superge')),
@@ -165,4 +168,21 @@ void main() {
     expect(docs.single.data()['size'], '35');
     expect(docs.single.data()['ownerId'], 'u1');
   });
+
+  for (final tab in ['Domov', 'Razišči']) {
+    testWidgets('tap na oblačilo odpre podrobnosti ($tab)', (tester) async {
+      await addItem('a', 'Modre kavbojke', 'Kavbojke');
+      await openTab(tester, tab);
+
+      await tester.tap(find.text('Modre kavbojke'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Podrobnosti'), findsOneWidget);
+      expect(find.text('Hlače · Kavbojke'), findsOneWidget);
+
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.text('Podrobnosti'), findsNothing);
+    });
+  }
 }

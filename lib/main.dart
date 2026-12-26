@@ -12,6 +12,7 @@ import 'categories.dart';
 import 'category_picker.dart';
 import 'clothing_service.dart';
 import 'firebase_options.dart';
+import 'item_details_screen.dart';
 import 'location_service.dart';
 import 'models.dart';
 import 'profile_screen.dart';
@@ -435,89 +436,92 @@ class _HomeScreenState extends State<HomeScreen> {
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(20),
               ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: SizedBox(
-                      width: double.infinity,
-                      child: item.imageBase64 != null &&
-                              item.imageBase64!.isNotEmpty
-                          ? Container(
-                            color: Colors.white,
-                            width: double.infinity,
-                            child: Image.memory(
-                              base64Decode(item.imageBase64!),
-                              fit: BoxFit.contain,
-                              errorBuilder: (context, error, stackTrace) {
-                                return _imagePlaceholder(item);
-                              },
-                            ),
-                          )
-                          : _imagePlaceholder(item),
+              child: InkWell(
+                onTap: () => openItemDetails(context, item),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: SizedBox(
+                        width: double.infinity,
+                        child: item.imageBase64 != null &&
+                                item.imageBase64!.isNotEmpty
+                            ? Container(
+                              color: Colors.white,
+                              width: double.infinity,
+                              child: Image.memory(
+                                base64Decode(item.imageBase64!),
+                                fit: BoxFit.contain,
+                                errorBuilder: (context, error, stackTrace) {
+                                  return _imagePlaceholder(item);
+                                },
+                              ),
+                            )
+                            : _imagePlaceholder(item),
+                      ),
                     ),
-                  ),
 
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                item.title,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontSize: 18,
-                                  fontWeight: FontWeight.bold,
-                                  color: AppColors.textDark,
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  item.title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 18,
+                                    fontWeight: FontWeight.bold,
+                                    color: AppColors.textDark,
+                                  ),
                                 ),
                               ),
-                            ),
-                            Icon(
-                              Icons.info_outline,
-                              color: AppColors.textMuted,
-                              size: 22,
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 7),
-                        Wrap(
-                          spacing: 7,
-                          children: [
-                            _detailChip(item.size),
-                            _detailChip(item.condition),
-                          ],
-                        ),
-                        const SizedBox(height: 8),
-                        Row(
-                          children: [
-                            const Icon(
-                              Icons.location_on_outlined,
-                              size: 15,
-                              color: AppColors.textMuted,
-                            ),
-                            const SizedBox(width: 4),
-                            Expanded(
-                              child: Text(
-                                item.location,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  color: AppColors.textMuted,
+                              Icon(
+                                Icons.info_outline,
+                                color: AppColors.textMuted,
+                                size: 22,
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 7),
+                          Wrap(
+                            spacing: 7,
+                            children: [
+                              _detailChip(item.size),
+                              _detailChip(item.condition),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          Row(
+                            children: [
+                              const Icon(
+                                Icons.location_on_outlined,
+                                size: 15,
+                                color: AppColors.textMuted,
+                              ),
+                              const SizedBox(width: 4),
+                              Expanded(
+                                child: Text(
+                                  item.location,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    color: AppColors.textMuted,
+                                  ),
                                 ),
                               ),
-                            ),
-                          ],
-                        ),
-                      ],
+                            ],
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
@@ -803,52 +807,55 @@ class ClothingListScreen extends StatelessWidget {
                     return Card(
                       color: Colors.white,
                       clipBehavior: Clip.antiAlias,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(
-                            child: SizedBox(
-                              width: double.infinity,
-                              child: item.imageBase64 != null &&
-                                      item.imageBase64!.isNotEmpty
-                                  ? Image.memory(
-                                      base64Decode(item.imageBase64!),
-                                      fit: BoxFit.cover,
-                                    )
-                                  : Container(
-                                      color: item.placeholderColor,
-                                      child: Icon(
-                                        item.icon,
-                                        size: 50,
-                                        color: AppColors.primaryGreen,
+                      child: InkWell(
+                        onTap: () => openItemDetails(context, item),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(
+                              child: SizedBox(
+                                width: double.infinity,
+                                child: item.imageBase64 != null &&
+                                        item.imageBase64!.isNotEmpty
+                                    ? Image.memory(
+                                        base64Decode(item.imageBase64!),
+                                        fit: BoxFit.cover,
+                                      )
+                                    : Container(
+                                        color: item.placeholderColor,
+                                        child: Icon(
+                                          item.icon,
+                                          size: 50,
+                                          color: AppColors.primaryGreen,
+                                        ),
                                       ),
+                              ),
+                            ),
+                            Padding(
+                              padding: const EdgeInsets.all(10),
+                              child: Column(
+                                crossAxisAlignment:
+                                    CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    item.title,
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.bold,
                                     ),
-                            ),
-                          ),
-                          Padding(
-                            padding: const EdgeInsets.all(10),
-                            child: Column(
-                              crossAxisAlignment:
-                                  CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  item.title,
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.bold,
                                   ),
-                                ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  '${item.size} · ${item.condition}',
-                                ),
-                                Text(
-                                  item.location,
-                                  style: const TextStyle(fontSize: 12),
-                                ),
-                              ],
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    '${item.size} · ${item.condition}',
+                                  ),
+                                  Text(
+                                    item.location,
+                                    style: const TextStyle(fontSize: 12),
+                                  ),
+                                ],
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     );
                   },

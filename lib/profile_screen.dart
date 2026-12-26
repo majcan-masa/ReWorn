@@ -1,9 +1,8 @@
 import 'dart:convert';
-
 import 'package:flutter/material.dart';
-
 import 'app_colors.dart';
 import 'auth_service.dart';
+import 'item_details_screen.dart';
 import 'models.dart';
 import 'profile_photo.dart';
 import 'user_profile.dart';
@@ -46,6 +45,8 @@ class ProfileScreen extends StatelessWidget {
   }
 
   void _showEditProfileDialog(BuildContext context) {
+    // Krmilnikov ne sprostimo takoj ob zaprtju: okno se takrat še zapira in
+    // polji ju še uporabljata, zato bi se aplikacija sesula.
     final nameCtrl = TextEditingController(text: profile.name);
     final locCtrl = TextEditingController(text: profile.location);
 
@@ -172,6 +173,7 @@ class ProfileScreen extends StatelessWidget {
 
   Widget _itemCard(BuildContext context, ClothingItem item) {
     return GestureDetector(
+      onTap: () => openItemDetails(context, item),
       onLongPress: () => _confirmDelete(context, item),
       child: Card(
         color: Colors.white,

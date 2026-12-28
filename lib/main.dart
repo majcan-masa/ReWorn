@@ -5,22 +5,20 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 
+import 'add_clothing_screen.dart';
+import 'ai_service.dart';
 import 'app_colors.dart';
 import 'auth_screen.dart';
 import 'auth_service.dart';
 import 'categories.dart';
-import 'category_picker.dart';
 import 'clothing_service.dart';
 import 'firebase_options.dart';
 import 'item_details_screen.dart';
 import 'location_service.dart';
 import 'models.dart';
+import 'photo_picker.dart';
 import 'profile_screen.dart';
 import 'user_profile.dart';
-import 'dart:typed_data';
-
-import 'package:flutter_image_compress/flutter_image_compress.dart';
-import 'package:image_picker/image_picker.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -41,12 +39,16 @@ class ReWornApp extends StatelessWidget {
   final AuthService authService;
   final LocationProvider locationProvider;
   final ClothingService? clothingService;
+  final AiService? aiService;
+  final PhotoPicker? photoPicker;
 
   const ReWornApp({
     super.key,
     required this.authService,
     required this.locationProvider,
     this.clothingService,
+    this.aiService,
+    this.photoPicker,
   });
 
   @override
@@ -65,6 +67,8 @@ class ReWornApp extends StatelessWidget {
         authService: authService,
         locationProvider: locationProvider,
         clothingService: clothingService,
+        aiService: aiService,
+        photoPicker: photoPicker,
       ),
     );
   }
@@ -74,12 +78,16 @@ class AuthGate extends StatelessWidget {
   final AuthService authService;
   final LocationProvider locationProvider;
   final ClothingService? clothingService;
+  final AiService? aiService;
+  final PhotoPicker? photoPicker;
 
   const AuthGate({
     super.key,
     required this.authService,
     required this.locationProvider,
     this.clothingService,
+    this.aiService,
+    this.photoPicker,
   });
 
   @override
@@ -98,6 +106,8 @@ class AuthGate extends StatelessWidget {
             user: snapshot.data!,
             authService: authService,
             clothingService: clothingService,
+            aiService: aiService,
+            photoPicker: photoPicker,
           );
         }
 
@@ -114,12 +124,16 @@ class MainNavigationScreen extends StatefulWidget {
   final User user;
   final AuthService authService;
   final ClothingService? clothingService;
+  final AiService? aiService;
+  final PhotoPicker? photoPicker;
 
   const MainNavigationScreen({
     super.key,
     required this.user,
     required this.authService,
     this.clothingService,
+    this.aiService,
+    this.photoPicker,
   });
 
   @override
@@ -250,6 +264,8 @@ Future<void> _addClothing(ClothingItem item) async {
             ownerName: _profile?.displayName ?? '',
             location: _profile?.location ?? '',
             onPublish: _addClothing,
+            aiService: widget.aiService,
+            photoPicker: widget.photoPicker,
           ),
           const Center(
             child: Text('Sporočila'),
@@ -907,421 +923,6 @@ class ProfileItemsScreen extends StatelessWidget {
           ),
         ),
       ],
-    );
-  }
-}
-
-class AddClothingScreen extends StatefulWidget {
-  final String ownerId;
-  final String ownerName;
-  final String location;
-  final Future<void> Function(ClothingItem) onPublish;
-
-  const AddClothingScreen({
-    super.key,
-    required this.ownerId,
-    required this.ownerName,
-    required this.location,
-    required this.onPublish,
-  });
-
-  @override
-  State<AddClothingScreen> createState() => _AddClothingScreenState();
-}
-
-
-class _AddClothingScreenState extends State<AddClothingScreen> {
-  final _titleController = TextEditingController();
-  final _descriptionController = TextEditingController();
-
-  late final _locationController =
-      TextEditingController(text: widget.location);
-
-  String? _category;
-  String _size = 'M';
-  String _condition = 'Zelo dobro';
-
-  bool _isSaving = false;
-  bool _isPickingImage = false;
-
-  Uint8List? _selectedImageBytes;
-  String? _imageBase64;
-
-  final ImagePicker _imagePicker = ImagePicker();
-
-  // Velikosti so odvisne od kategorije: obutev ima številke, ostalo XS–XXL.
-  List<String> get _sizes => _category == null
-      ? clothingSizes
-      : groupOf(_category!).sizes;
-
-  final List<String> _conditions = [
-    'Kot novo',
-    'Zelo dobro',
-    'Dobro',
-    'Zadovoljivo',
-  ];
-
-  @override
-  void dispose() {
-    _titleController.dispose();
-    _descriptionController.dispose();
-    _locationController.dispose();
-    super.dispose();
-  }
-
-  // Izbira fotografije iz galerije in stiskanje za Firestore.
-  Future<void> _pickImage() async {
-    if (_isPickingImage || _isSaving) return;
-
-    try {
-      final XFile? pickedFile = await _imagePicker.pickImage(
-        source: ImageSource.gallery,
-      );
-
-      if (pickedFile == null) return;
-
-      if (mounted) {
-        setState(() => _isPickingImage = true);
-      }
-
-      final originalBytes = await pickedFile.readAsBytes();
-
-      // Najprej poskusimo z dobro kakovostjo.
-      Uint8List compressedBytes =
-          await FlutterImageCompress.compressWithList(
-        originalBytes,
-        minWidth: 1000,
-        minHeight: 1000,
-        quality: 65,
-        format: CompressFormat.jpeg,
-        keepExif: false,
-      );
-
-      // Če je slika prevelika, jo dodatno zmanjšamo.
-      if (compressedBytes.length > 550 * 1024) {
-        compressedBytes = await FlutterImageCompress.compressWithList(
-          originalBytes,
-          minWidth: 800,
-          minHeight: 800,
-          quality: 50,
-          format: CompressFormat.jpeg,
-          keepExif: false,
-        );
-      }
-
-      // Zadnji poskus za zelo velike fotografije.
-      if (compressedBytes.length > 550 * 1024) {
-        compressedBytes = await FlutterImageCompress.compressWithList(
-          originalBytes,
-          minWidth: 650,
-          minHeight: 650,
-          quality: 40,
-          format: CompressFormat.jpeg,
-          keepExif: false,
-        );
-      }
-
-      if (compressedBytes.isEmpty ||
-          compressedBytes.length > 550 * 1024) {
-        throw Exception(
-          'Fotografija je prevelika. Poskusi z drugo fotografijo.',
-        );
-      }
-
-      if (!mounted) return;
-
-      setState(() {
-        _selectedImageBytes = compressedBytes;
-        _imageBase64 = base64Encode(compressedBytes);
-        _isPickingImage = false;
-      });
-    } catch (e) {
-      if (!mounted) return;
-
-      setState(() => _isPickingImage = false);
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Napaka pri izbiri fotografije: $e'),
-        ),
-      );
-    }
-  }
-
-  Future<void> _pickCategory() async {
-    final category = await showCategoryPicker(context, selected: _category);
-
-    if (category == null || !mounted) return;
-
-    setState(() {
-      _category = category;
-
-      // Prejšnja velikost morda ne obstaja več (npr. M pri supergah).
-      if (!_sizes.contains(_size)) {
-        _size = _sizes.first;
-      }
-    });
-  }
-
-  Future<void> _submit() async {
-    if (_titleController.text.trim().isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Vnesi ime oblačila.'),
-        ),
-      );
-      return;
-    }
-
-    final category = _category;
-    if (category == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Izberi kategorijo oblačila.'),
-        ),
-      );
-      return;
-    }
-
-    setState(() => _isSaving = true);
-
-    final item = ClothingItem(
-      id: DateTime.now().millisecondsSinceEpoch.toString(),
-      title: _titleController.text.trim(),
-      category: category,
-      size: _size,
-      condition: _condition,
-      location: _locationController.text.trim(),
-      description: _descriptionController.text.trim(),
-      ownerName: widget.ownerName,
-      ownerId: widget.ownerId,
-      imageBase64: _imageBase64,
-      createdAt: DateTime.now(),
-      placeholderColor: const Color(0xFFD5DDD6),
-      icon: Icons.checkroom,
-      isMine: true,
-    );
-
-    try {
-      await widget.onPublish(item);
-
-      if (!mounted) return;
-
-      setState(() {
-        _titleController.clear();
-        _descriptionController.clear();
-        _selectedImageBytes = null;
-        _imageBase64 = null;
-        _isSaving = false;
-      });
-    } catch (e) {
-      if (!mounted) return;
-
-      setState(() => _isSaving = false);
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Napaka pri shranjevanju: $e'),
-        ),
-      );
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text(
-            'Dodaj oblačilo',
-            style: TextStyle(
-              fontSize: 22,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-          const SizedBox(height: 20),
-
-          // FOTOGRAFIJA
-          const Text('Fotografija'),
-          const SizedBox(height: 10),
-
-          GestureDetector(
-            onTap: _isSaving || _isPickingImage
-                ? null
-                : _pickImage,
-            child: Container(
-              width: double.infinity,
-              height: 210,
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(
-                  color: AppColors.primaryGreen.withOpacity(0.35),
-                ),
-              ),
-              clipBehavior: Clip.antiAlias,
-              child: _isPickingImage
-                  ? const Center(
-                      child: CircularProgressIndicator(),
-                    )
-                  : _selectedImageBytes != null
-                      ? Stack(
-                          fit: StackFit.expand,
-                          children: [
-                            Image.memory(
-                              _selectedImageBytes!,
-                              fit: BoxFit.cover,
-                            ),
-                            Positioned(
-                              bottom: 0,
-                              left: 0,
-                              right: 0,
-                              child: Container(
-                                padding: const EdgeInsets.all(10),
-                                color: Colors.black54,
-                                child: const Text(
-                                  'Tapni za zamenjavo fotografije',
-                                  textAlign: TextAlign.center,
-                                  style: TextStyle(
-                                    color: Colors.white,
-                                    fontWeight: FontWeight.w500,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ],
-                        )
-                      : Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Icon(
-                              Icons.add_a_photo_outlined,
-                              size: 42,
-                              color: AppColors.primaryGreen,
-                            ),
-                            const SizedBox(height: 10),
-                            const Text(
-                              'Dodaj fotografijo oblačila',
-                              style: TextStyle(
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                            const SizedBox(height: 5),
-                            const Text(
-                              'Izberi fotografijo iz galerije',
-                              style: TextStyle(
-                                color: Colors.grey,
-                                fontSize: 12,
-                              ),
-                            ),
-                          ],
-                        ),
-            ),
-          ),
-
-          const SizedBox(height: 20),
-
-          const Text('Ime oblačila'),
-          TextField(
-            controller: _titleController,
-            decoration: const InputDecoration(
-              hintText: 'npr. Pleten pulover',
-            ),
-          ),
-
-          const SizedBox(height: 16),
-          const Text('Kategorija'),
-          InkWell(
-            key: const Key('categoryField'),
-            onTap: _isSaving ? null : _pickCategory,
-            child: InputDecorator(
-              isEmpty: _category == null,
-              decoration: const InputDecoration(
-                hintText: 'Izberi, npr. kavbojke ali pulover',
-                suffixIcon: Icon(Icons.keyboard_arrow_down),
-              ),
-              child: _category == null ? null : Text(_category!),
-            ),
-          ),
-
-          const SizedBox(height: 16),
-          const Text('Velikost'),
-          DropdownButtonFormField<String>(
-            // Nov ključ ponastavi polje, ko se zamenja seznam velikosti.
-            key: ValueKey(_sizes),
-            initialValue: _size,
-            items: _sizes.map((size) {
-              return DropdownMenuItem(
-                value: size,
-                child: Text(size),
-              );
-            }).toList(),
-            onChanged: (value) {
-              if (value != null) {
-                setState(() => _size = value);
-              }
-            },
-          ),
-
-          const SizedBox(height: 16),
-          const Text('Stanje'),
-          DropdownButtonFormField<String>(
-            initialValue: _condition,
-            items: _conditions.map((condition) {
-              return DropdownMenuItem(
-                value: condition,
-                child: Text(condition),
-              );
-            }).toList(),
-            onChanged: (value) {
-              if (value != null) {
-                setState(() => _condition = value);
-              }
-            },
-          ),
-
-          const SizedBox(height: 16),
-          const Text('Lokacija'),
-          TextField(
-            controller: _locationController,
-            decoration: const InputDecoration(
-              hintText: 'Lokacija',
-            ),
-          ),
-
-          const SizedBox(height: 16),
-          const Text('Opis'),
-          TextField(
-            controller: _descriptionController,
-            maxLines: 3,
-            decoration: const InputDecoration(
-              hintText: 'Opiši oblačilo ...',
-            ),
-          ),
-
-          const SizedBox(height: 24),
-          SizedBox(
-            width: double.infinity,
-            child: ElevatedButton(
-              onPressed: _isSaving || _isPickingImage
-                  ? null
-                  : _submit,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.primaryGreen,
-                foregroundColor: Colors.white,
-                padding: const EdgeInsets.all(15),
-              ),
-              child: _isSaving
-                  ? const CircularProgressIndicator(
-                      color: Colors.white,
-                    )
-                  : const Text('Objavi oblačilo'),
-            ),
-          ),
-        ],
-      ),
     );
   }
 }

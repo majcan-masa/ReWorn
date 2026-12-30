@@ -14,6 +14,7 @@ import 'categories.dart';
 import 'clothing_service.dart';
 import 'firebase_options.dart';
 import 'item_details_screen.dart';
+import 'like_service.dart';
 import 'location_service.dart';
 import 'models.dart';
 import 'photo_picker.dart';
@@ -39,6 +40,7 @@ class ReWornApp extends StatelessWidget {
   final AuthService authService;
   final LocationProvider locationProvider;
   final ClothingService? clothingService;
+  final LikeService? likeService;
   final AiService? aiService;
   final PhotoPicker? photoPicker;
 
@@ -47,6 +49,7 @@ class ReWornApp extends StatelessWidget {
     required this.authService,
     required this.locationProvider,
     this.clothingService,
+    this.likeService,
     this.aiService,
     this.photoPicker,
   });
@@ -67,6 +70,7 @@ class ReWornApp extends StatelessWidget {
         authService: authService,
         locationProvider: locationProvider,
         clothingService: clothingService,
+        likeService: likeService,
         aiService: aiService,
         photoPicker: photoPicker,
       ),
@@ -78,6 +82,7 @@ class AuthGate extends StatelessWidget {
   final AuthService authService;
   final LocationProvider locationProvider;
   final ClothingService? clothingService;
+  final LikeService? likeService;
   final AiService? aiService;
   final PhotoPicker? photoPicker;
 
@@ -86,6 +91,7 @@ class AuthGate extends StatelessWidget {
     required this.authService,
     required this.locationProvider,
     this.clothingService,
+    this.likeService,
     this.aiService,
     this.photoPicker,
   });
@@ -106,6 +112,7 @@ class AuthGate extends StatelessWidget {
             user: snapshot.data!,
             authService: authService,
             clothingService: clothingService,
+            likeService: likeService,
             aiService: aiService,
             photoPicker: photoPicker,
           );
@@ -124,6 +131,7 @@ class MainNavigationScreen extends StatefulWidget {
   final User user;
   final AuthService authService;
   final ClothingService? clothingService;
+  final LikeService? likeService;
   final AiService? aiService;
   final PhotoPicker? photoPicker;
 
@@ -132,6 +140,7 @@ class MainNavigationScreen extends StatefulWidget {
     required this.user,
     required this.authService,
     this.clothingService,
+    this.likeService,
     this.aiService,
     this.photoPicker,
   });
@@ -144,6 +153,7 @@ class MainNavigationScreen extends StatefulWidget {
 class _MainNavigationScreenState extends State<MainNavigationScreen> {
   late final ClothingService _clothingService =
       widget.clothingService ?? ClothingService();
+  late final LikeService _likeService = widget.likeService ?? LikeService();
 
   // En sam tok za ves čas prijave. Če bi ga ustvarili v build(), bi se
   // oblačila ob vsakem kliku v navigaciji znova prenesla iz Firestore.
@@ -153,6 +163,10 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
   int _selectedIndex = 0;
   UserProfile? _profile;
   StreamSubscription<UserProfile?>? _profileSub;
+
+  // null pomeni, da se všečki še nalagajo.
+  Set<String>? _likedIds;
+  StreamSubscription<Set<String>>? _likesSub;
 
   @override
   void initState() {
@@ -165,11 +179,22 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
         setState(() => _profile = profile);
       }
     });
+
+    _likesSub = _likeService.likedItemIds(widget.user.uid).listen(
+      (ids) {
+        if (mounted) setState(() => _likedIds = ids);
+      },
+      onError: (Object e) {
+        debugPrint('Napaka pri nalaganju všečkov: $e');
+        if (mounted) setState(() => _likedIds ??= {});
+      },
+    );
   }
 
   @override
   void dispose() {
     _profileSub?.cancel();
+    _likesSub?.cancel();
     super.dispose();
   }
 
@@ -194,6 +219,49 @@ Future<void> _addClothing(ClothingItem item) async {
   );
 }
 
+
+  Future<void> _likeItem(ClothingItem item, Set<String> myItemIds) async {
+    try {
+      await _likeService.saveLike(uid: widget.user.uid, item: item);
+    } catch (e) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Všečka ni bilo mogoče shraniti: $e')),
+      );
+      return;
+    }
+
+    try {
+      final isNewMatch = await _likeService.createMatchIfMutual(
+        uid: widget.user.uid,
+        myName: _profile?.displayName ?? '',
+        myItemIds: myItemIds,
+        item: item,
+      );
+
+      if (!mounted || !isNewMatch) return;
+
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Ujemanje!'),
+          content: Text(
+            'Z uporabnikom ${item.ownerName} sta si všečkala oblačila.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('V redu'),
+            ),
+          ],
+        ),
+      );
+    } catch (e) {
+      // Všeček je shranjen, spodletelo je samo preverjanje ujemanja.
+      debugPrint('Napaka pri preverjanju ujemanja: $e');
+    }
+  }
 
   Future<void> _deleteItem(String id) async {
     try {
@@ -250,11 +318,20 @@ Future<void> _addClothing(ClothingItem item) async {
             .where((item) => item.ownerId != widget.user.uid)
             .toList();
 
+        final likedIds = _likedIds;
+        final myItemIds = myItems.map((item) => item.id).toSet();
+
         final screens = [
-          HomeScreen(
-          items: otherItems,
-          location: _profile?.location ?? '',
-        ),
+          likedIds == null
+              ? const Center(child: CircularProgressIndicator())
+              : HomeScreen(
+                  // Že všečkanih oblačil ne prikazujemo več.
+                  items: otherItems
+                      .where((item) => !likedIds.contains(item.id))
+                      .toList(),
+                  location: _profile?.location ?? '',
+                  onLike: (item) => _likeItem(item, myItemIds),
+                ),
           ClothingListScreen(
             title: 'Razišči vsa oblačila',
             items: allItems,
@@ -326,11 +403,13 @@ Future<void> _addClothing(ClothingItem item) async {
 class HomeScreen extends StatefulWidget {
   final List<ClothingItem> items;
   final String location;
+  final ValueChanged<ClothingItem> onLike;
 
   const HomeScreen({
     super.key,
     required this.items,
     required this.location,
+    required this.onLike,
   });
 
   @override
@@ -348,8 +427,10 @@ class _HomeScreenState extends State<HomeScreen> {
     for (final group in categoryGroups) group.name,
   ];
 
-  List<ClothingItem> get _filteredItems {
-    return widget.items.where((item) {
+  List<ClothingItem> get _filteredItems => _filter(widget.items);
+
+  List<ClothingItem> _filter(List<ClothingItem> source) {
+    return source.where((item) {
       final matchesCategory = _selectedCategory == 'Vse' ||
           groupOf(item.category).name == _selectedCategory;
 
@@ -380,9 +461,16 @@ class _HomeScreenState extends State<HomeScreen> {
   void didUpdateWidget(covariant HomeScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
 
-    if (oldWidget.items != widget.items) {
-      _currentIndex = 0;
-    }
+    // Ostanemo na istem oblačilu tudi, ko se seznam osveži. Če je trenutno
+    // oblačilo izginilo (všeček), isti indeks že kaže na naslednje.
+    final oldItems = _filter(oldWidget.items);
+    if (oldItems.isEmpty) return;
+
+    final currentId = oldItems[_currentIndex % oldItems.length].id;
+    final newIndex =
+        _filteredItems.indexWhere((item) => item.id == currentId);
+
+    if (newIndex != -1) _currentIndex = newIndex;
   }
 
   @override
@@ -589,7 +677,9 @@ class _HomeScreenState extends State<HomeScreen> {
                     width: 58,
                     height: 58,
                     child: ElevatedButton(
-                      onPressed: _nextItem,
+                      // Oblačilo izgine s seznama, ko se všeček zapiše,
+                      // zato _nextItem() tu ni potreben.
+                      onPressed: () => widget.onLike(item),
                       style: ElevatedButton.styleFrom(
                         shape: const CircleBorder(),
                         padding: EdgeInsets.zero,
